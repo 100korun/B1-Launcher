@@ -4,7 +4,7 @@ use eframe::egui::{self, Align, CornerRadius, Layout, RichText, Sense, Stroke, U
 
 use super::dialogs::Dialog;
 use super::{theme, widgets};
-use crate::app::{App, RunStatus};
+use crate::app::{App, LauncherUpdate, RunStatus};
 use crate::core::instance::Loader;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -16,6 +16,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         );
     });
     ui.add_space(theme::SPACE);
+    update_banner(app, ui);
 
     ui.horizontal(|ui| {
         let width = ui.available_width();
@@ -156,6 +157,43 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
     }
     if let Some(id) = clicked {
         app.select_instance(&id);
+    }
+}
+
+/// Shown when a newer launcher version exists.
+fn update_banner(app: &mut App, ui: &mut Ui) {
+    let (text, button) = match &app.launcher_update {
+        LauncherUpdate::Available(v) => (format!("Доступна версия {v}"), Some("Обновить")),
+        LauncherUpdate::Installing(v) => (format!("Устанавливаю {v}…"), None),
+        LauncherUpdate::Installed(v) => (format!("Установлена {v}"), Some("Перезапустить")),
+        _ => return,
+    };
+    let mut clicked = false;
+    egui::Frame::new()
+        .fill(theme::ACCENT_DIM)
+        .stroke(Stroke::new(1.0, theme::ACCENT))
+        .corner_radius(CornerRadius::same(theme::RADIUS))
+        .inner_margin(egui::Margin::same(theme::CARD_MARGIN / 2 + 2))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(text)
+                    .color(theme::TEXT)
+                    .size(theme::FONT_SMALL),
+            );
+            match button {
+                Some(label) => clicked = ui.small_button(label).clicked(),
+                None => {
+                    ui.spinner();
+                }
+            }
+        });
+    ui.add_space(theme::SPACE_SM);
+    if clicked {
+        match app.launcher_update {
+            LauncherUpdate::Installed(_) => app.send(crate::core::tasks::Command::RestartLauncher),
+            _ => app.apply_launcher_update(),
+        }
     }
 }
 

@@ -80,6 +80,11 @@ pub enum Command {
     },
     /// Asks for a Java executable.
     PickJava,
+    CheckLauncherUpdate {
+        manual: bool,
+    },
+    ApplyLauncherUpdate,
+    RestartLauncher,
 }
 
 /// Notifications from the background to the UI.
@@ -153,6 +158,13 @@ pub enum Event {
         result: Result<Option<PathBuf>, String>,
     },
     JavaPicked(PathBuf),
+    LauncherUpdateChecked {
+        manual: bool,
+        result: Result<Option<String>, String>,
+    },
+    LauncherUpdateApplied(Result<String, String>),
+    /// A new launcher process was started; this one should close.
+    Quit,
 }
 
 /// Something that can wake the UI thread (an `egui::Context` in the app).
@@ -517,6 +529,24 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 }
             });
         }
+        Command::CheckLauncherUpdate { manual } => {
+            let events = ctx.events.clone();
+            tokio::spawn(async move {
+                let result = super::updater::check().await.map_err(|e| e.to_string());
+                events.send(Event::LauncherUpdateChecked { manual, result });
+            });
+        }
+        Command::ApplyLauncherUpdate => {
+            let events = ctx.events.clone();
+            tokio::spawn(async move {
+                let result = super::updater::apply().await.map_err(|e| e.to_string());
+                events.send(Event::LauncherUpdateApplied(result));
+            });
+        }
+        Command::RestartLauncher => match super::updater::restart() {
+            Ok(()) => ctx.events.send(Event::Quit),
+            Err(e) => ctx.events.error("Перезапуск", &e),
+        },
         Command::OpenPath(path) => {
             let events = ctx.events.clone();
             tokio::spawn(async move {

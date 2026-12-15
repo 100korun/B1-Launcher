@@ -412,6 +412,47 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
             ui.label("При запуске игры");
             ui.checkbox(&mut s.hide_on_launch, "Сворачивать лаунчер");
             ui.end_row();
+
+            ui.label("Обновления");
+            ui.vertical(|ui| {
+                ui.checkbox(&mut s.check_launcher_updates, "Проверять при запуске");
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "Версия {}",
+                            crate::core::updater::current_version()
+                        ))
+                        .color(theme::TEXT_DIM),
+                    );
+                    match &app.launcher_update {
+                        crate::app::LauncherUpdate::Checking => {
+                            ui.spinner();
+                        }
+                        crate::app::LauncherUpdate::Available(v) => {
+                            let label = format!("Обновить до {v}");
+                            if ui.small_button(label).clicked() {
+                                app.apply_launcher_update();
+                            }
+                        }
+                        crate::app::LauncherUpdate::Installing(_) => {
+                            ui.spinner();
+                        }
+                        crate::app::LauncherUpdate::Installed(v) => {
+                            ui.label(
+                                RichText::new(format!("{v} установлена, перезапустите"))
+                                    .color(theme::ACCENT),
+                            );
+                        }
+                        _ => {
+                            if ui.small_button("Проверить обновления").clicked()
+                            {
+                                app.check_launcher_update(true);
+                            }
+                        }
+                    }
+                });
+            });
+            ui.end_row();
         });
 
     ui.add_space(theme::SPACE_SM);

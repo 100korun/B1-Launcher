@@ -27,6 +27,7 @@ directories = "6"
 tracing = "0.1"
 rfd = "0.18"
 open = "5"
+self_update = { version = "1.4", default-features = false, features = ["reqwest", "rustls", "github", "checksums", "archive-zip", "compression-zip-deflate", "archive-tar", "compression-tar-gz"] }
 
 # Hashing and decompression are painfully slow unoptimized; keep deps fast in dev.
 [profile.dev.package."*"]

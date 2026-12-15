@@ -1,0 +1,55 @@
+name: Release
+
+# Push a tag like `v0.2.0` (matching the version in Cargo.toml) to publish
+# binaries. The launcher's self-updater looks for these asset names.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgl1-mesa-dev libwayland-dev
+      - name: Check tag matches Cargo.toml
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match Cargo.toml version $version"
+            exit 1
+          fi
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path target/${{ matrix.target }}/release/b1-launcher.exe -DestinationPath b1-launcher-${{ matrix.target }}.zip
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: tar czf b1-launcher-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release b1-launcher
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: b1-launcher-${{ matrix.target }}.*
+          generate_release_notes: true

@@ -11,4 +11,5 @@ pub mod mods;
 pub mod net;
 pub mod paths;
 pub mod tasks;
+pub mod updater;
 pub mod version;

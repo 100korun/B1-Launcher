@@ -126,6 +126,19 @@ impl InstanceState {
     }
 }
 
+/// Launcher self-update state.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum LauncherUpdate {
+    #[default]
+    Unknown,
+    Checking,
+    UpToDate,
+    Available(String),
+    Installing(String),
+    Installed(String),
+    Failed(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Mods,
@@ -162,6 +175,7 @@ pub struct App {
     pub importing: Option<(String, u64, u64)>,
     /// Instances being exported.
     pub exporting: HashSet<String>,
+    pub launcher_update: LauncherUpdate,
     /// Window was minimized because a game started.
     hidden_for_game: bool,
 }
@@ -208,6 +222,7 @@ impl App {
             browse: BrowseState::default(),
             importing: None,
             exporting: HashSet::new(),
+            launcher_update: LauncherUpdate::Unknown,
             hidden_for_game: false,
         };
         if app.config.selected_instance.is_none() {
@@ -217,7 +232,33 @@ impl App {
             app.tab = default_tab(inst);
         }
         app.ensure_manifest();
+        if app.config.settings.check_launcher_updates && !cfg!(debug_assertions) {
+            app.check_launcher_update(false);
+        }
         app
+    }
+
+    pub fn check_launcher_update(&mut self, manual: bool) {
+        if matches!(
+            self.launcher_update,
+            LauncherUpdate::Checking | LauncherUpdate::Installing(_) | LauncherUpdate::Installed(_)
+        ) {
+            return;
+        }
+        self.launcher_update = LauncherUpdate::Checking;
+        self.send(Command::CheckLauncherUpdate { manual });
+    }
+
+    pub fn apply_launcher_update(&mut self) {
+        if let LauncherUpdate::Available(v) = &self.launcher_update {
+            if self.any_running() {
+                self.toasts
+                    .error("Закройте игру перед обновлением лаунчера");
+                return;
+            }
+            self.launcher_update = LauncherUpdate::Installing(v.clone());
+            self.send(Command::ApplyLauncherUpdate);
+        }
     }
 
     pub fn send(&mut self, cmd: Command) {
@@ -594,6 +635,37 @@ impl App {
                 if let Some(Dialog::Settings(settings)) = self.dialog.as_mut() {
                     settings.java_path = Some(path.to_string_lossy().into_owned());
                 }
+            }
+            Event::LauncherUpdateChecked { manual, result } => {
+                self.launcher_update = match result {
+                    Ok(Some(v)) => LauncherUpdate::Available(v),
+                    Ok(None) => {
+                        if manual {
+                            self.toasts.info("У вас последняя версия лаунчера");
+                        }
+                        LauncherUpdate::UpToDate
+                    }
+                    Err(e) => {
+                        if manual {
+                            self.toasts.error(format!("Проверка обновлений: {e}"));
+                        }
+                        LauncherUpdate::Failed(e)
+                    }
+                };
+            }
+            Event::LauncherUpdateApplied(result) => match result {
+                Ok(v) => {
+                    self.toasts
+                        .success(format!("Лаунчер обновлён до {v}. Перезапустите его."));
+                    self.launcher_update = LauncherUpdate::Installed(v);
+                }
+                Err(e) => {
+                    self.toasts.error(e.clone());
+                    self.launcher_update = LauncherUpdate::Failed(e);
+                }
+            },
+            Event::Quit => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Event::Error { context, message } => {
                 self.toasts.error(format!("{context}: {message}"));
