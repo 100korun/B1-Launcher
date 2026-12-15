@@ -1,0 +1,19 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Local launcher data used during development
+/data/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# AI assistant files
+.claude/
+**/.claude/
+CLAUDE.md
+CLAUDE.local.md
