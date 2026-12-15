@@ -1,7 +1,7 @@
 //! UI ↔ background messaging. The UI sends [`Command`]s over a tokio channel;
 //! background tasks answer with [`Event`]s over a std channel and wake the UI.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -9,8 +9,11 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::config::Config;
 use super::error::LauncherError;
-use super::instance::Loader;
+use super::instance::{Instance, Loader};
 use super::launch::{self, LaunchReporter, LaunchRequest};
+use super::mods::manage::{self, InstalledMod};
+use super::mods::modrinth::{self, SearchResponse, SortIndex};
+use super::mods::updates::{self, ModUpdate};
 use super::net::Net;
 use super::paths::Paths;
 use super::version::loader::{self, LoaderVersion};
@@ -22,10 +25,50 @@ pub enum Command {
     SaveConfig(Box<Config>),
     OpenPath(PathBuf),
     LoadManifest,
-    LoadLoaderVersions { loader: Loader, mc_version: String },
+    LoadLoaderVersions {
+        loader: Loader,
+        mc_version: String,
+    },
     Launch(Box<LaunchRequest>),
-    Kill { instance_id: String },
-    DeleteInstanceDir { instance_id: String },
+    Kill {
+        instance_id: String,
+    },
+    DeleteInstanceDir {
+        instance_id: String,
+    },
+    LoadMods {
+        instance: Instance,
+    },
+    SearchMods {
+        request_id: u64,
+        query: String,
+        mc_version: String,
+        loader: Loader,
+        offset: u32,
+        sort: SortIndex,
+    },
+    InstallMod {
+        instance: Instance,
+        project_id: String,
+        installed: HashSet<String>,
+    },
+    SetModEnabled {
+        instance: Instance,
+        path: PathBuf,
+        enabled: bool,
+    },
+    DeleteMod {
+        instance: Instance,
+        path: PathBuf,
+    },
+    CheckUpdates {
+        instance: Instance,
+        mods: Vec<InstalledMod>,
+    },
+    ApplyUpdates {
+        instance: Instance,
+        updates: Vec<ModUpdate>,
+    },
 }
 
 /// Notifications from the background to the UI.
@@ -62,6 +105,31 @@ pub enum Event {
     LaunchFailed {
         instance_id: String,
         message: String,
+    },
+    ModsLoaded {
+        instance_id: String,
+        result: Result<(Vec<InstalledMod>, Option<String>), String>,
+    },
+    SearchResults {
+        request_id: u64,
+        result: Result<SearchResponse, String>,
+    },
+    ModInstalled {
+        instance_id: String,
+        project_id: String,
+        result: Result<Vec<String>, String>,
+    },
+    /// Files in `mods/` changed; the UI should reload the list.
+    ModsChanged {
+        instance_id: String,
+    },
+    UpdatesFound {
+        instance_id: String,
+        result: Result<Vec<ModUpdate>, String>,
+    },
+    UpdatesApplied {
+        instance_id: String,
+        result: Result<usize, String>,
     },
 }
 
@@ -233,6 +301,121 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                         &LauncherError::io(dir.display().to_string(), e),
                     ),
                 }
+            });
+        }
+        Command::LoadMods { instance } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let result = manage::load(&ctx.net, &ctx.paths, &instance.id)
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::ModsLoaded {
+                    instance_id: instance.id,
+                    result,
+                });
+            });
+        }
+        Command::SearchMods {
+            request_id,
+            query,
+            mc_version,
+            loader,
+            offset,
+            sort,
+        } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let result = modrinth::search(&ctx.net, &query, &mc_version, loader, offset, sort)
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::SearchResults { request_id, result });
+            });
+        }
+        Command::InstallMod {
+            instance,
+            project_id,
+            installed,
+        } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let result =
+                    manage::install(&ctx.net, &ctx.paths, &instance, &project_id, &installed)
+                        .await
+                        .map_err(|e| e.to_string());
+                ctx.events.send(Event::ModInstalled {
+                    instance_id: instance.id,
+                    project_id,
+                    result,
+                });
+            });
+        }
+        Command::SetModEnabled {
+            instance,
+            path,
+            enabled,
+        } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let result = super::net::run_blocking(move || {
+                    manage::set_enabled(&path, enabled).map(|_| ())
+                })
+                .await;
+                if let Err(e) = result {
+                    ctx.events.error("Переключение мода", &e);
+                }
+                ctx.events.send(Event::ModsChanged {
+                    instance_id: instance.id,
+                });
+            });
+        }
+        Command::DeleteMod { instance, path } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let result = super::net::run_blocking(move || manage::remove(&path)).await;
+                if let Err(e) = result {
+                    ctx.events.error("Удаление мода", &e);
+                }
+                ctx.events.send(Event::ModsChanged {
+                    instance_id: instance.id,
+                });
+            });
+        }
+        Command::CheckUpdates { instance, mods } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let result = updates::check(&ctx.net, &instance, &mods)
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::UpdatesFound {
+                    instance_id: instance.id,
+                    result,
+                });
+            });
+        }
+        Command::ApplyUpdates {
+            instance,
+            updates: list,
+        } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let mut applied = 0;
+                let mut errors = Vec::new();
+                // Sequential: each update replaces a file in the same folder.
+                for update in &list {
+                    match updates::apply(&ctx.net, &ctx.paths, &instance, update).await {
+                        Ok(()) => applied += 1,
+                        Err(e) => errors.push(format!("{}: {e}", update.title)),
+                    }
+                }
+                let result = if errors.is_empty() {
+                    Ok(applied)
+                } else {
+                    Err(errors.join("\n"))
+                };
+                ctx.events.send(Event::UpdatesApplied {
+                    instance_id: instance.id,
+                    result,
+                });
             });
         }
         Command::OpenPath(path) => {

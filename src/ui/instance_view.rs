@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 
-use super::{instance_settings, logs_tab, sidebar, theme, widgets};
+use super::{browse_tab, instance_settings, logs_tab, mods_tab, sidebar, theme, widgets};
 use crate::app::{App, RunStatus, Tab};
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -85,8 +85,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     ui.add_space(theme::SPACE_SM);
 
     match app.tab {
-        Tab::Mods => widgets::empty_state(ui, "Моды", "Появятся в следующем обновлении"),
-        Tab::Browse => widgets::empty_state(ui, "Каталог", "Появится в следующем обновлении"),
+        Tab::Mods => mods_tab::show(app, ui, &id),
+        Tab::Browse => browse_tab::show(app, ui, &id),
         Tab::Settings => instance_settings::show(app, ui, &id),
         Tab::Logs => logs_tab::show(app, ui, &id),
     }

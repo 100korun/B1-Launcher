@@ -12,7 +12,15 @@ pub enum Dialog {
     NewInstance(NewInstanceForm),
     Settings(Box<Settings>),
     Accounts(AccountsForm),
-    ConfirmDelete { id: String, name: String },
+    ConfirmDelete {
+        id: String,
+        name: String,
+    },
+    ConfirmDeleteMod {
+        instance_id: String,
+        path: std::path::PathBuf,
+        title: String,
+    },
 }
 
 pub struct NewInstanceForm {
@@ -66,6 +74,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Dialog::Settings(_) => ("Настройки лаунчера", theme::DIALOG_WIDE),
         Dialog::Accounts(_) => ("Ники", theme::DIALOG_WIDTH),
         Dialog::ConfirmDelete { .. } => ("Удаление сборки", theme::DIALOG_WIDTH),
+        Dialog::ConfirmDeleteMod { .. } => ("Удаление мода", theme::DIALOG_WIDTH),
     };
     let modal = egui::Modal::new(egui::Id::unique("dialog"))
         .frame(theme::dialog_frame())
@@ -83,6 +92,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::Settings(settings) => settings_dialog(app, ui, settings),
                 Dialog::Accounts(form) => accounts_dialog(app, ui, form),
                 Dialog::ConfirmDelete { id, name } => confirm_delete(app, ui, id, name),
+                Dialog::ConfirmDeleteMod {
+                    instance_id,
+                    path,
+                    title,
+                } => confirm_delete_mod(app, ui, instance_id, path, title),
             }
         });
     let close_requested = modal.should_close();
@@ -448,6 +462,37 @@ fn confirm_delete(app: &mut App, ui: &mut Ui, id: &str, name: &str) -> Outcome {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         if widgets::danger_button(ui, "Удалить").clicked() {
             app.delete_instance(id);
+            outcome = Outcome::Close;
+        }
+        if widgets::button(ui, "Отмена").clicked() {
+            outcome = Outcome::Close;
+        }
+    });
+    outcome
+}
+
+fn confirm_delete_mod(
+    app: &mut App,
+    ui: &mut Ui,
+    instance_id: &str,
+    path: &std::path::Path,
+    title: &str,
+) -> Outcome {
+    ui.label(format!("Удалить мод «{title}»?"));
+    ui.label(
+        RichText::new(
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        )
+        .color(theme::TEXT_FAINT)
+        .size(theme::FONT_SMALL),
+    );
+    ui.add_space(theme::SPACE_LG);
+    let mut outcome = Outcome::Keep;
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        if widgets::danger_button(ui, "Удалить").clicked() {
+            app.delete_mod(instance_id, path.to_path_buf());
             outcome = Outcome::Close;
         }
         if widgets::button(ui, "Отмена").clicked() {

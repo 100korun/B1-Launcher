@@ -1,0 +1,76 @@
+[
+ {
+  "game_versions": [
+   "1.21.4"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "environment": "client_or_server_prefers_both",
+  "id": "p96k10UR",
+  "project_id": "P7dR8mSH",
+  "author_id": "JZA4dW8o",
+  "featured": false,
+  "name": "[1.21.4] Fabric API 0.119.4+1.21.4",
+  "version_number": "0.119.4+1.21.4",
+  "changelog": "- Bump version (modmuss50)\n- Add FabricItem#getCreatorNamespace (#4746) (#4795) (Cassian Godsted, Shnupbups)\n",
+  "changelog_url": null,
+  "date_published": "2025-08-08T13:22:14.841585Z",
+  "downloads": 6837811,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "9aQezMA2",
+    "hashes": {
+     "sha1": "1c7871b6af04edc8b8f0dbad12606d67f6118a11",
+     "sha512": "16b679f6a42549ca3b6bc147de710b2c8ba2d5e4661ed88df22782c05a4a5f6c1163d7b13867687ed91acde0fdfe5a5037d05662431c946865b58396284e7ee7"
+    },
+    "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/p96k10UR/fabric-api-0.119.4%2B1.21.4.jar",
+    "filename": "fabric-api-0.119.4+1.21.4.jar",
+    "primary": true,
+    "size": 2149128,
+    "file_type": null
+   }
+  ],
+  "dependencies": []
+ },
+ {
+  "game_versions": [
+   "1.21.4"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "environment": "client_or_server_prefers_both",
+  "id": "sVqpGIb1",
+  "project_id": "P7dR8mSH",
+  "author_id": "JZA4dW8o",
+  "featured": false,
+  "name": "[1.21.4] Fabric API 0.119.3+1.21.4",
+  "version_number": "0.119.3+1.21.4",
+  "changelog": "- Bump version (modmuss50)\n- Call all remaining listeners when ALLOW_CHAT event is canceled (#4655) (MisterCheezeCake)\n- New Crowdin updates (#4524) (Fabric Bot)\n",
+  "changelog_url": null,
+  "date_published": "2025-05-31T14:24:41.593661Z",
+  "downloads": 1266556,
+  "version_type": "release",
+  "status": "listed",
+  "requested_status": null,
+  "files": [
+   {
+    "id": "3I8GvFRp",
+    "hashes": {
+     "sha1": "286516c48a4d822cd3f34aafd157fc8702490b58",
+     "sha512": "a1927d45902c766b8d21f93cddc36991045eeb1adca5dfeea1c3b6378ce6aa66ae99cf2322ca6e337c58352c4d55fd5226655bc8886080fa864c27f83b18c1d9"
+    },
+    "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/sVqpGIb1/fabric-api-0.119.3%2B1.21.4.jar",
+    "filename": "fabric-api-0.119.3+1.21.4.jar",
+    "primary": true,
+    "size": 2148367,
+    "file_type": null
+   }
+  ],
+  "dependencies": []
+ }
+]

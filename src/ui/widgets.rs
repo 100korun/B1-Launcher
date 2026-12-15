@@ -144,6 +144,97 @@ pub fn gear_button(ui: &mut Ui) -> Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Project icon loaded by URL, or a letter placeholder.
+pub fn mod_icon(ui: &mut Ui, url: Option<&str>, title: &str, size: f32) {
+    let radius = CornerRadius::same(theme::RADIUS);
+    match url.filter(|u| u.starts_with("https://")) {
+        Some(url) => {
+            ui.add(
+                egui::Image::new(url)
+                    .fit_to_exact_size(egui::vec2(size, size))
+                    .corner_radius(radius)
+                    .show_loading_spinner(true),
+            );
+        }
+        None => {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), Sense::hover());
+            ui.painter().rect_filled(rect, radius, theme::BADGE_BG);
+            let letter: String = title
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().collect())
+                .unwrap_or_default();
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                letter,
+                theme::heading(size * 0.45),
+                theme::TEXT_DIM,
+            );
+        }
+    }
+}
+
+/// iOS-style on/off switch.
+pub fn toggle(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
+    let height = ui.spacing().interact_size.y;
+    let size = egui::vec2(height * 1.8, height);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, mut response) = ui.allocate_exact_size(size, sense);
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    if ui.is_rect_visible(rect) {
+        let t = ui.ctx().animate_bool_responsive(response.id, *on);
+        let off_color = theme::BORDER_STRONG;
+        let fill = if enabled {
+            lerp_color(off_color, theme::ACCENT, t)
+        } else {
+            theme::BORDER
+        };
+        let r = rect.height() / 2.0;
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(r as u8), fill);
+        let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
+        ui.painter()
+            .circle_filled(egui::pos2(x, rect.center().y), r - 3.0, theme::TEXT);
+    }
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+}
+
+/// Text limited to `rows` lines with an ellipsis.
+pub fn clamped_text(ui: &mut Ui, text: &str, rows: usize, size: f32, color: Color32) {
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_string(),
+        egui::TextFormat {
+            font_id: theme::body(size),
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: ui.available_width(),
+        max_rows: rows,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    ui.label(job);
+}
+
 /// Section caption in small caps style.
 pub fn caption(ui: &mut Ui, text: &str) {
     ui.label(

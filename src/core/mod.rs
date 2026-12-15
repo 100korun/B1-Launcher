@@ -7,6 +7,7 @@ pub mod error;
 pub mod install;
 pub mod instance;
 pub mod launch;
+pub mod mods;
 pub mod net;
 pub mod paths;
 pub mod tasks;

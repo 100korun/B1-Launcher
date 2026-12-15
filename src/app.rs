@@ -1,6 +1,6 @@
 //! Application state and the eframe entry points.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
@@ -10,6 +10,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::core::config::Config;
 use crate::core::instance::{Instance, Loader};
 use crate::core::launch::LaunchRequest;
+use crate::core::mods::manage::InstalledMod;
+use crate::core::mods::modrinth::{SearchResponse, SortIndex};
+use crate::core::mods::updates::ModUpdate;
 use crate::core::net::Net;
 use crate::core::paths::Paths;
 use crate::core::tasks::{self, Command, Event, EventSink, Waker};
@@ -62,12 +65,27 @@ pub enum RunStatus {
     Running,
 }
 
+/// Mods of one instance as seen by the UI.
+#[derive(Debug, Default)]
+pub struct ModsState {
+    pub list: LoadState<Vec<InstalledMod>>,
+    pub warning: Option<String>,
+    pub updates: LoadState<Vec<ModUpdate>>,
+    /// Project ids being installed.
+    pub installing: HashSet<String>,
+    /// A rename/delete is in flight.
+    pub busy: bool,
+    pub updating: bool,
+    pub filter: String,
+}
+
 /// Per-instance runtime state (not persisted).
 #[derive(Debug)]
 pub struct InstanceState {
     pub status: RunStatus,
     pub logs: VecDeque<String>,
     pub last_error: Option<String>,
+    pub mods: ModsState,
 }
 
 impl Default for InstanceState {
@@ -76,8 +94,23 @@ impl Default for InstanceState {
             status: RunStatus::Idle,
             logs: VecDeque::new(),
             last_error: None,
+            mods: ModsState::default(),
         }
     }
+}
+
+/// Modrinth catalog state.
+#[derive(Debug, Default)]
+pub struct BrowseState {
+    pub query: String,
+    pub sort: SortIndex,
+    pub offset: u32,
+    pub request_id: u64,
+    pub results: LoadState<SearchResponse>,
+    /// Parameters of the last request: instance, query, sort, offset.
+    pub sent: Option<(String, String, SortIndex, u32)>,
+    /// Time of the last keystroke, for debouncing.
+    pub last_edit: f64,
 }
 
 impl InstanceState {
@@ -122,6 +155,7 @@ pub struct App {
     pub states: HashMap<String, InstanceState>,
     pub tab: Tab,
     pub dialog: Option<Dialog>,
+    pub browse: BrowseState,
     /// Window was minimized because a game started.
     hidden_for_game: bool,
 }
@@ -164,6 +198,7 @@ impl App {
             states: HashMap::new(),
             tab: Tab::Logs,
             dialog: None,
+            browse: BrowseState::default(),
             hidden_for_game: false,
         };
         if app.config.selected_instance.is_none() {
@@ -304,6 +339,124 @@ impl App {
         });
     }
 
+    /// Loads the mod list on first view.
+    pub fn ensure_mods(&mut self, id: &str) {
+        if matches!(self.state(id).mods.list, LoadState::Idle) {
+            self.reload_mods(id);
+        }
+    }
+
+    pub fn reload_mods(&mut self, id: &str) {
+        let Some(instance) = self.config.instance(id).cloned() else {
+            return;
+        };
+        let mods = &mut self.state(id).mods;
+        mods.list = LoadState::Loading;
+        self.send(Command::LoadMods { instance });
+    }
+
+    pub fn installed_project_ids(&self, id: &str) -> HashSet<String> {
+        self.states
+            .get(id)
+            .and_then(|s| s.mods.list.ready())
+            .map(|mods| {
+                mods.iter()
+                    .filter_map(|m| m.project_id().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn install_mod(&mut self, id: &str, project_id: &str) {
+        let Some(instance) = self.config.instance(id).cloned() else {
+            return;
+        };
+        let installed = self.installed_project_ids(id);
+        if !self
+            .state(id)
+            .mods
+            .installing
+            .insert(project_id.to_string())
+        {
+            return;
+        }
+        self.send(Command::InstallMod {
+            instance,
+            project_id: project_id.to_string(),
+            installed,
+        });
+    }
+
+    pub fn set_mod_enabled(&mut self, id: &str, path: std::path::PathBuf, enabled: bool) {
+        let Some(instance) = self.config.instance(id).cloned() else {
+            return;
+        };
+        self.state(id).mods.busy = true;
+        self.send(Command::SetModEnabled {
+            instance,
+            path,
+            enabled,
+        });
+    }
+
+    pub fn delete_mod(&mut self, id: &str, path: std::path::PathBuf) {
+        let Some(instance) = self.config.instance(id).cloned() else {
+            return;
+        };
+        self.state(id).mods.busy = true;
+        self.send(Command::DeleteMod { instance, path });
+    }
+
+    pub fn check_updates(&mut self, id: &str) {
+        let Some(instance) = self.config.instance(id).cloned() else {
+            return;
+        };
+        let Some(mods) = self.state(id).mods.list.ready().cloned() else {
+            return;
+        };
+        self.state(id).mods.updates = LoadState::Loading;
+        self.send(Command::CheckUpdates { instance, mods });
+    }
+
+    pub fn apply_updates(&mut self, id: &str, updates: Vec<ModUpdate>) {
+        let Some(instance) = self.config.instance(id).cloned() else {
+            return;
+        };
+        if updates.is_empty() {
+            return;
+        }
+        self.state(id).mods.updating = true;
+        self.send(Command::ApplyUpdates { instance, updates });
+    }
+
+    /// Sends a catalog search if the parameters changed.
+    pub fn search_mods(&mut self, id: &str, force: bool) {
+        let Some(instance) = self.config.instance(id).cloned() else {
+            return;
+        };
+        let key = (
+            id.to_string(),
+            self.browse.query.trim().to_string(),
+            self.browse.sort,
+            self.browse.offset,
+        );
+        if !force && self.browse.sent.as_ref() == Some(&key) {
+            return;
+        }
+        self.browse.request_id += 1;
+        self.browse.sent = Some(key);
+        self.browse.results = LoadState::Loading;
+        let cmd = Command::SearchMods {
+            request_id: self.browse.request_id,
+            query: self.browse.query.trim().to_string(),
+            mc_version: instance.mc_version,
+            loader: instance.loader,
+            offset: self.browse.offset,
+            sort: self.browse.sort,
+        };
+        self.send(cmd);
+    }
+
     pub fn any_running(&self) -> bool {
         self.states.values().any(|s| s.status == RunStatus::Running)
     }
@@ -316,6 +469,66 @@ impl App {
 
     fn handle_event(&mut self, ctx: &egui::Context, event: Event) {
         match event {
+            Event::ModsLoaded {
+                instance_id,
+                result,
+            } => {
+                let mods = &mut self.state(&instance_id).mods;
+                match result {
+                    Ok((list, warning)) => {
+                        mods.list = LoadState::Ready(list);
+                        mods.warning = warning;
+                    }
+                    Err(e) => mods.list = LoadState::Failed(e),
+                }
+            }
+            Event::SearchResults { request_id, result } => {
+                if request_id == self.browse.request_id {
+                    self.browse.results = result.into();
+                }
+            }
+            Event::ModInstalled {
+                instance_id,
+                project_id,
+                result,
+            } => {
+                self.state(&instance_id).mods.installing.remove(&project_id);
+                match result {
+                    Ok(names) => self
+                        .toasts
+                        .success(format!("Установлено: {}", names.join(", "))),
+                    Err(e) => self.toasts.error(format!("Не удалось установить мод: {e}")),
+                }
+                self.after_mods_changed(&instance_id);
+            }
+            Event::ModsChanged { instance_id } => {
+                self.state(&instance_id).mods.busy = false;
+                self.after_mods_changed(&instance_id);
+            }
+            Event::UpdatesFound {
+                instance_id,
+                result,
+            } => {
+                if let Ok(list) = &result {
+                    if list.is_empty() {
+                        self.toasts.info("Все моды обновлены");
+                    }
+                } else if let Err(e) = &result {
+                    self.toasts.error(format!("Проверка обновлений: {e}"));
+                }
+                self.state(&instance_id).mods.updates = result.into();
+            }
+            Event::UpdatesApplied {
+                instance_id,
+                result,
+            } => {
+                self.state(&instance_id).mods.updating = false;
+                match result {
+                    Ok(n) => self.toasts.success(format!("Обновлено модов: {n}")),
+                    Err(e) => self.toasts.error(format!("Не все моды обновились:\n{e}")),
+                }
+                self.after_mods_changed(&instance_id);
+            }
             Event::Error { context, message } => {
                 self.toasts.error(format!("{context}: {message}"));
             }
@@ -377,6 +590,11 @@ impl App {
                 self.restore_window(ctx);
             }
         }
+    }
+
+    fn after_mods_changed(&mut self, id: &str) {
+        self.state(id).mods.updates = LoadState::Idle;
+        self.reload_mods(id);
     }
 
     fn restore_window(&mut self, ctx: &egui::Context) {
