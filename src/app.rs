@@ -90,6 +90,10 @@ pub struct InstanceState {
     pub mods: ModsState,
     /// The user pressed "Остановить": the exit code is not an error.
     pub kill_requested: bool,
+    /// Start of the current stage (name, time, progress then) for speed.
+    pub stage_clock: Option<(String, f64, u64)>,
+    /// Download speed of the current stage, MB/s.
+    pub speed: Option<f64>,
 }
 
 impl Default for InstanceState {
@@ -100,6 +104,8 @@ impl Default for InstanceState {
             last_error: None,
             mods: ModsState::default(),
             kill_requested: false,
+            stage_clock: None,
+            speed: None,
         }
     }
 }
@@ -731,8 +737,22 @@ impl App {
             } => {
                 // Only while preparing: a late event must not revive a
                 // launch that already failed or finished.
+                let now = ctx.input(|i| i.time);
                 let state = self.state(&instance_id);
                 if matches!(state.status, RunStatus::Preparing { .. }) {
+                    match &state.stage_clock {
+                        Some((s, start, from)) if *s == stage => {
+                            let elapsed = now - start;
+                            // Wait a moment so the first burst of cached files
+                            // does not show an absurd speed.
+                            state.speed = (elapsed > 2.0 && done > *from)
+                                .then(|| (done - from) as f64 / elapsed);
+                        }
+                        _ => {
+                            state.stage_clock = Some((stage.clone(), now, done));
+                            state.speed = None;
+                        }
+                    }
                     state.status = RunStatus::Preparing { stage, done, total };
                 }
             }

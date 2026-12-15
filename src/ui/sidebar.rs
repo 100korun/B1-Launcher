@@ -38,7 +38,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.horizontal(|ui| {
                 ui.spinner();
                 let text = if total > 0 {
-                    format!("{stage}: {done} из {total}")
+                    format!("{stage}: {done} из {total} МБ")
                 } else {
                     format!("{stage}…")
                 };

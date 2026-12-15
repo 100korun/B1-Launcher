@@ -74,7 +74,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     });
 
     ui.add_space(theme::SPACE);
-    progress(ui, &status);
+    let speed = app.state(&id).speed;
+    progress(ui, &status, speed);
     if let Some(err) = last_error {
         ui.add_space(theme::SPACE_SM);
         widgets::error_block(ui, &err, false);
@@ -92,7 +93,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 }
 
-fn progress(ui: &mut Ui, status: &RunStatus) {
+fn progress(ui: &mut Ui, status: &RunStatus, speed: Option<f64>) {
     match status {
         RunStatus::Preparing { stage, done, total } => {
             let fraction = if *total > 0 {
@@ -101,7 +102,16 @@ fn progress(ui: &mut Ui, status: &RunStatus) {
                 0.0
             };
             let text = if *total > 1 {
-                format!("{stage}: {done} из {total}")
+                let mut text = format!("{stage}: {done} из {total} МБ");
+                if let Some(speed) = speed.filter(|s| *s > 0.0) {
+                    let left = (total.saturating_sub(*done)) as f64 / speed;
+                    text.push_str(&format!(
+                        " · {} МБ/с · осталось {}",
+                        format!("{speed:.1}").replace('.', ","),
+                        format_eta(left)
+                    ));
+                }
+                text
             } else {
                 format!("{stage}…")
             };
@@ -121,6 +131,16 @@ fn progress(ui: &mut Ui, status: &RunStatus) {
             ui.label(RichText::new("● Игра запущена").color(theme::ACCENT));
         }
         RunStatus::Idle => {}
+    }
+}
+
+/// "~40 сек", "~7 мин", "~1 ч 5 мин".
+fn format_eta(secs: f64) -> String {
+    let secs = secs.max(1.0).round() as u64;
+    match secs {
+        0..=59 => format!("~{secs} сек"),
+        60..=3599 => format!("~{} мин", secs.div_ceil(60)),
+        _ => format!("~{} ч {} мин", secs / 3600, (secs % 3600) / 60),
     }
 }
 

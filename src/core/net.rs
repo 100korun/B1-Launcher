@@ -343,26 +343,50 @@ impl Net {
         tokio::fs::rename(&tmp, &item.path).await.ctx(&item.path)
     }
 
-    /// Downloads many files concurrently. `on_progress(done, total)` is called
-    /// after each finished file. Stops at the first error.
+    /// Downloads many files concurrently. `on_progress(done_mb, total_mb)`
+    /// reports megabytes (MiB), counting files that are already present.
+    /// Stops at the first error.
     pub async fn download_all(
         &self,
         items: Vec<DownloadItem>,
         on_progress: impl Fn(u64, u64) + Send + Sync + 'static,
     ) -> Result<()> {
-        let total = items.len() as u64;
+        const MIB: u64 = 1024 * 1024;
+        let total_bytes: u64 = items.iter().filter_map(|i| i.size).sum();
+        let total = total_bytes.div_ceil(MIB).max(1);
         let done = Arc::new(AtomicU64::new(0));
+        let last = Arc::new(AtomicU64::new(0));
         let on_progress = Arc::new(on_progress);
         on_progress(0, total);
+        let report = {
+            let done = done.clone();
+            let on_progress = on_progress.clone();
+            Arc::new(move |bytes: u64| {
+                let now = (done.fetch_add(bytes, Ordering::Relaxed) + bytes) / MIB;
+                // Once per megabyte, not per network chunk.
+                if last.fetch_max(now, Ordering::Relaxed) < now {
+                    on_progress(now.min(total), total);
+                }
+            })
+        };
         let mut set = tokio::task::JoinSet::new();
         for item in items {
             let net = self.clone();
-            let done = done.clone();
-            let on_progress = on_progress.clone();
+            let report = report.clone();
             set.spawn(async move {
-                net.download(&item, &|_| {}).await?;
-                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                on_progress(n, total);
+                let got = AtomicU64::new(0);
+                net.download(&item, &|n| {
+                    got.fetch_add(n, Ordering::Relaxed);
+                    report(n);
+                })
+                .await?;
+                // Files that were already valid count as done too; a retried
+                // download may have reported more than its size.
+                let size = item.size.unwrap_or(0);
+                let got = got.load(Ordering::Relaxed);
+                if size > got {
+                    report(size - got);
+                }
                 Ok::<(), LauncherError>(())
             });
         }

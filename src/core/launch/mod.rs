@@ -134,7 +134,7 @@ pub async fn launch(
             &instance,
             &settings,
             version.java_major(),
-            move |done, total| r.stage("Загрузка Java (МБ)", done, total),
+            move |done, total| r.stage("Загрузка Java", done, total),
         )
         .await?
     };
