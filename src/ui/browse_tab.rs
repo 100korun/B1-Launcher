@@ -169,10 +169,17 @@ fn card(ui: &mut Ui, hit: &SearchHit, state: CardState, width: f32) -> bool {
         ui.horizontal_top(|ui| {
             widgets::mod_icon(ui, hit.icon_url.as_deref(), &hit.title, theme::ICON_LG);
             ui.vertical(|ui| {
-                ui.add(
-                    egui::Label::new(RichText::new(&hit.title).color(theme::TEXT).strong())
-                        .truncate(),
-                );
+                let title = ui
+                    .add(
+                        egui::Label::new(RichText::new(&hit.title).color(theme::TEXT).strong())
+                            .truncate()
+                            .sense(egui::Sense::click()),
+                    )
+                    .on_hover_text("Открыть страницу на Modrinth")
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if title.clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(hit.page_url()));
+                }
                 if !hit.author.is_empty() {
                     ui.add(
                         egui::Label::new(

@@ -155,6 +155,8 @@ pub struct App {
     pub states: HashMap<String, InstanceState>,
     pub tab: Tab,
     pub dialog: Option<Dialog>,
+    /// Frames the current dialog has been shown for.
+    pub dialog_frames: u32,
     pub browse: BrowseState,
     /// `.mrpack` import in progress: stage, done, total.
     pub importing: Option<(String, u64, u64)>,
@@ -202,6 +204,7 @@ impl App {
             states: HashMap::new(),
             tab: Tab::Logs,
             dialog: None,
+            dialog_frames: 0,
             browse: BrowseState::default(),
             importing: None,
             exporting: HashSet::new(),
@@ -595,7 +598,6 @@ impl App {
             Event::Error { context, message } => {
                 self.toasts.error(format!("{context}: {message}"));
             }
-            Event::Info(text) => self.toasts.info(text),
             Event::ManifestLoaded(result) => self.manifest = result.into(),
             Event::LoaderVersionsLoaded {
                 loader,

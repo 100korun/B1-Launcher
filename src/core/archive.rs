@@ -37,15 +37,6 @@ pub fn safe_join(base: &Path, entry: &str) -> Result<PathBuf> {
     Ok(out)
 }
 
-/// Like [`safe_join`] but also accepts an empty path (the base itself).
-pub fn safe_join_dir(base: &Path, entry: &str) -> Result<PathBuf> {
-    let trimmed = entry.replace('\\', "/");
-    if trimmed.trim_matches('/').is_empty() {
-        return Ok(base.to_path_buf());
-    }
-    safe_join(base, &trimmed)
-}
-
 /// Extracts a zip archive into `dest`. `map` gets each file entry name and
 /// returns the relative output path, or `None` to skip the entry.
 pub fn extract_zip(

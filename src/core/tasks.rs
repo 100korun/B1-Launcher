@@ -89,7 +89,6 @@ pub enum Event {
         context: String,
         message: String,
     },
-    Info(String),
     ManifestLoaded(Result<VersionManifest, String>),
     LoaderVersionsLoaded {
         loader: Loader,

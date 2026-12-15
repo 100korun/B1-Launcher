@@ -65,7 +65,6 @@ pub const BUTTON_HEIGHT: f32 = 32.0;
 pub const ROW_HEIGHT: f32 = 44.0;
 pub const PROGRESS_HEIGHT: f32 = 8.0;
 pub const ICON_SM: f32 = 32.0;
-pub const ICON: f32 = 48.0;
 pub const ICON_LG: f32 = 64.0;
 pub const CARD_MIN_WIDTH: f32 = 300.0;
 pub const CARD_HEIGHT: f32 = 132.0;

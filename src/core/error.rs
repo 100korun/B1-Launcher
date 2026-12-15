@@ -100,15 +100,10 @@ impl From<zip::result::ZipError> for LauncherError {
 /// Adds path context to `std::io::Result`.
 pub trait IoContext<T> {
     fn ctx(self, path: &Path) -> Result<T>;
-    fn ctx_msg(self, context: &str) -> Result<T>;
 }
 
 impl<T> IoContext<T> for std::io::Result<T> {
     fn ctx(self, path: &Path) -> Result<T> {
         self.map_err(|e| LauncherError::io(path.display().to_string(), e))
-    }
-
-    fn ctx_msg(self, context: &str) -> Result<T> {
-        self.map_err(|e| LauncherError::io(context, e))
     }
 }

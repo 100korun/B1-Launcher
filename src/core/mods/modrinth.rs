@@ -15,7 +15,6 @@ pub const PAGE_SIZE: u32 = 20;
 pub struct SearchResponse {
     pub hits: Vec<SearchHit>,
     pub offset: u32,
-    pub limit: u32,
     pub total_hits: u32,
 }
 
@@ -32,10 +31,12 @@ pub struct SearchHit {
     pub icon_url: Option<String>,
     #[serde(default)]
     pub downloads: u64,
-    #[serde(default)]
-    pub follows: u64,
-    #[serde(default)]
-    pub categories: Vec<String>,
+}
+
+impl SearchHit {
+    pub fn page_url(&self) -> String {
+        format!("https://modrinth.com/mod/{}", self.slug)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

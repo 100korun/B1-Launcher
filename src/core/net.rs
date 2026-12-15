@@ -23,13 +23,12 @@ const RETRIES: u32 = 3;
 pub enum Hash {
     Sha1(String),
     Sha256(String),
-    Sha512(String),
 }
 
 impl Hash {
     fn expected(&self) -> &str {
         match self {
-            Self::Sha1(h) | Self::Sha256(h) | Self::Sha512(h) => h,
+            Self::Sha1(h) | Self::Sha256(h) => h,
         }
     }
 
@@ -37,7 +36,6 @@ impl Hash {
         match self {
             Self::Sha1(_) => Hasher::Sha1(sha1::Sha1::new()),
             Self::Sha256(_) => Hasher::Sha256(sha2::Sha256::new()),
-            Self::Sha512(_) => Hasher::Sha512(sha2::Sha512::new()),
         }
     }
 }
@@ -91,6 +89,7 @@ fn hash_file_sync(path: &Path, mut hasher: Hasher) -> Result<String> {
     Ok(hasher.finish_hex())
 }
 
+#[cfg(test)]
 pub async fn sha1_file(path: &Path) -> Result<String> {
     let path = path.to_path_buf();
     run_blocking(move || hash_file_sync(&path, Hasher::Sha1(sha1::Sha1::new()))).await
@@ -159,10 +158,6 @@ impl Net {
             client,
             semaphore: Arc::new(Semaphore::new(MAX_PARALLEL_DOWNLOADS)),
         })
-    }
-
-    pub fn client(&self) -> &reqwest::Client {
-        &self.client
     }
 
     pub async fn get_json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {

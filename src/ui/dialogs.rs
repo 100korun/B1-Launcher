@@ -30,6 +30,8 @@ pub struct NewInstanceForm {
     pub loader: Loader,
     pub loader_version: Option<String>,
     pub error: Option<String>,
+    /// Editing the version of an existing instance instead of creating one.
+    pub edit_id: Option<String>,
 }
 
 #[derive(Default)]
@@ -48,7 +50,27 @@ impl Dialog {
             loader: Loader::Vanilla,
             loader_version: None,
             error: None,
+            edit_id: None,
         })
+    }
+
+    pub fn edit_version(app: &mut App, id: &str) -> Option<Self> {
+        let inst = app.config.instance(id)?.clone();
+        app.ensure_manifest();
+        Some(Self::NewInstance(NewInstanceForm {
+            name: inst.name,
+            show_snapshots: app.config.settings.show_snapshots
+                || app
+                    .manifest
+                    .ready()
+                    .and_then(|m| m.find(&inst.mc_version))
+                    .is_some_and(|v| !v.is_release()),
+            version: Some(inst.mc_version),
+            loader: inst.loader,
+            loader_version: inst.loader_version,
+            error: None,
+            edit_id: Some(inst.id),
+        }))
     }
 
     pub fn settings(app: &App) -> Self {
@@ -67,9 +89,12 @@ enum Outcome {
 
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut dialog) = app.dialog.take() else {
+        app.dialog_frames = 0;
         return;
     };
+    app.dialog_frames = app.dialog_frames.saturating_add(1);
     let (title, width) = match &dialog {
+        Dialog::NewInstance(f) if f.edit_id.is_some() => ("Версия сборки", theme::DIALOG_WIDE),
         Dialog::NewInstance(_) => ("Новая сборка", theme::DIALOG_WIDE),
         Dialog::Settings(_) => ("Настройки лаунчера", theme::DIALOG_WIDE),
         Dialog::Accounts(_) => ("Ники", theme::DIALOG_WIDTH),
@@ -99,7 +124,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 } => confirm_delete_mod(app, ui, instance_id, path, title),
             }
         });
-    let close_requested = modal.should_close();
+    // The click that opened the dialog must not count as a click outside it.
+    let close_requested = modal.should_close() && app.dialog_frames > 2;
     if matches!(modal.inner, Outcome::Keep) && !close_requested {
         app.dialog = Some(dialog);
     }
@@ -121,14 +147,16 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
         .num_columns(2)
         .spacing([theme::SPACE_LG, theme::SPACE])
         .show(ui, |ui| {
-            ui.label("Название");
-            ui.add(
-                egui::TextEdit::singleline(&mut form.name)
-                    .hint_text(form.version.clone().unwrap_or_else(|| "Моя сборка".into()))
-                    .desired_width(theme::DIALOG_WIDTH - 80.0)
-                    .char_limit(48),
-            );
-            ui.end_row();
+            if form.edit_id.is_none() {
+                ui.label("Название");
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.name)
+                        .hint_text(form.version.clone().unwrap_or_else(|| "Моя сборка".into()))
+                        .desired_width(theme::DIALOG_WIDTH - 80.0)
+                        .char_limit(48),
+                );
+                ui.end_row();
+            }
 
             ui.label("Версия");
             ui.vertical(|ui| {
@@ -163,8 +191,51 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
 
     let ready =
         form.version.is_some() && (!form.loader.supports_mods() || form.loader_version.is_some());
-    let (ok, cancel) = footer(ui, "Создать", ready);
+    if form.edit_id.is_some() {
+        ui.add_space(theme::SPACE_SM);
+        ui.label(
+            RichText::new("После смены версии проверьте обновления модов: старые версии модов могут не подойти.")
+                .color(theme::TEXT_FAINT)
+                .size(theme::FONT_SMALL),
+        );
+    }
+    let ok_label = if form.edit_id.is_some() {
+        "Сохранить"
+    } else {
+        "Создать"
+    };
+    let (ok, cancel) = footer(ui, ok_label, ready);
     if cancel {
+        return Outcome::Close;
+    }
+    if ok && let (Some(id), Some(version)) = (form.edit_id.clone(), form.version.clone()) {
+        if app
+            .states
+            .get(&id)
+            .is_some_and(crate::app::InstanceState::is_busy)
+        {
+            form.error = Some("Сначала закройте игру".into());
+            return Outcome::Keep;
+        }
+        if let Some(inst) = app.config.instance_mut(&id) {
+            inst.mc_version = version;
+            inst.loader = form.loader;
+            inst.loader_version = form
+                .loader_version
+                .clone()
+                .filter(|_| form.loader.supports_mods());
+        }
+        let tab = app.config.instance(&id).map(crate::app::default_tab);
+        if let Some(tab) = tab
+            && tab == crate::app::Tab::Logs
+            && matches!(app.tab, crate::app::Tab::Mods | crate::app::Tab::Browse)
+        {
+            app.tab = tab;
+        }
+        app.state(&id).mods = crate::app::ModsState::default();
+        app.browse.sent = None;
+        app.save_config();
+        app.toasts.success("Версия сборки изменена");
         return Outcome::Close;
     }
     if ok && let Some(version) = form.version.clone() {

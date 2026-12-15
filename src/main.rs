@@ -1,7 +1,5 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Features are wired up step by step; removed once everything is in use.
-#![allow(dead_code)]
 
 mod app;
 mod core;

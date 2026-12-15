@@ -17,6 +17,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     let mut open_dir = false;
     let mut delete = false;
     let mut export = false;
+    let mut change_version = false;
     let exporting = app.exporting.contains(id);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -49,10 +50,16 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                             Some(v) => format!("{} {v}", instance.loader.label()),
                             None => instance.loader.label().to_string(),
                         };
-                        ui.label(
-                            RichText::new(format!("Minecraft {} · {loader}", instance.mc_version))
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Minecraft {} · {loader}",
+                                    instance.mc_version
+                                ))
                                 .color(theme::TEXT_DIM),
-                        );
+                            );
+                            change_version = ui.small_button("Изменить").clicked();
+                        });
                         ui.end_row();
 
                         ui.label("Память");
@@ -137,6 +144,13 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     }
     if export {
         app.export_mrpack(id);
+    }
+    if change_version {
+        if app.state(id).is_busy() {
+            app.toasts.error("Сначала закройте игру");
+        } else {
+            app.dialog = Dialog::edit_version(app, id);
+        }
     }
     if open_dir {
         let dir = app.paths.instance_dir(id);

@@ -234,7 +234,14 @@ fn mod_row(
                 }
                 if let Some(u) = update {
                     let label = format!("Обновить до {}", u.new_version);
-                    if widgets::primary_button(ui, &label, !disabled).clicked() {
+                    let hint = match &u.current_version {
+                        Some(cur) => format!("Сейчас установлена {cur}"),
+                        None => "Скачать новую версию".to_string(),
+                    };
+                    if widgets::primary_button(ui, &label, !disabled)
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
                         action = Some(Action::Update(Box::new(u.clone())));
                     }
                 }

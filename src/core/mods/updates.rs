@@ -15,7 +15,6 @@ use crate::core::paths::Paths;
 pub struct ModUpdate {
     pub path: PathBuf,
     pub enabled: bool,
-    pub current_sha1: String,
     pub title: String,
     pub current_version: Option<String>,
     pub new_version: String,
@@ -38,7 +37,6 @@ pub fn find_updates(mods: &[InstalledMod], latest: &HashMap<String, Version>) ->
             Some(ModUpdate {
                 path: m.local.path.clone(),
                 enabled: m.local.enabled,
-                current_sha1: m.local.sha1.clone(),
                 title: m.title(),
                 current_version: m.version.as_ref().map(|v| v.version_number.clone()),
                 new_version: newest.version_number.clone(),
