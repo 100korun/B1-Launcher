@@ -40,4 +40,4 @@ Rust, [egui](https://github.com/emilk/egui) / eframe (glow backend), tokio, reqw
 
 ## License
 
-TBD
+[MIT](LICENSE)
