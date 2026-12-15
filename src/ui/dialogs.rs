@@ -309,12 +309,19 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
                 {
                     s.java_path = if auto { None } else { Some(String::new()) };
                 }
+                let mut browse = false;
                 if let Some(path) = s.java_path.as_mut() {
-                    ui.add(
-                        egui::TextEdit::singleline(path)
-                            .hint_text("путь к javaw.exe / java")
-                            .desired_width(theme::DIALOG_WIDTH - 40.0),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(path)
+                                .hint_text("путь к javaw.exe / java")
+                                .desired_width(theme::DIALOG_WIDTH - 140.0),
+                        );
+                        browse = widgets::button(ui, "Обзор…").clicked();
+                    });
+                }
+                if browse {
+                    app.send(crate::core::tasks::Command::PickJava);
                 }
             });
             ui.end_row();

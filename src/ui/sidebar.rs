@@ -31,11 +31,48 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             app.dialog = Some(Dialog::new_instance(app));
         }
     });
+    ui.add_space(theme::SPACE_XS);
+    match app.importing.clone() {
+        Some((stage, done, total)) => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                let text = if total > 0 {
+                    format!("{stage}: {done} из {total}")
+                } else {
+                    format!("{stage}…")
+                };
+                ui.label(
+                    RichText::new(text)
+                        .color(theme::TEXT_DIM)
+                        .size(theme::FONT_SMALL),
+                );
+            });
+            if total > 0 {
+                ui.add(
+                    egui::ProgressBar::new(done as f32 / total as f32)
+                        .desired_height(theme::PROGRESS_HEIGHT / 2.0)
+                        .fill(theme::ACCENT),
+                );
+            }
+        }
+        None => {
+            let width = ui.available_width();
+            let import = egui::Button::new("Импорт .mrpack")
+                .min_size(egui::vec2(width, theme::BUTTON_HEIGHT));
+            if ui
+                .add(import)
+                .on_hover_text("Импортировать сборку Modrinth")
+                .clicked()
+            {
+                app.import_mrpack();
+            }
+        }
+    }
     ui.add_space(theme::SPACE_SM);
     widgets::caption(ui, "Сборки");
     ui.add_space(theme::SPACE_XS);
 
-    let bottom_height = theme::BUTTON_HEIGHT * 2.0 + theme::SPACE_LG;
+    let bottom_height = theme::BUTTON_HEIGHT * 2.0 + theme::SPACE_XL;
     let list_height = (ui.available_height() - bottom_height).max(theme::ROW_HEIGHT);
     egui::ScrollArea::vertical()
         .max_height(list_height)

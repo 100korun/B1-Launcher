@@ -16,6 +16,8 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     let mut save = false;
     let mut open_dir = false;
     let mut delete = false;
+    let mut export = false;
+    let exporting = app.exporting.contains(id);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
@@ -119,11 +121,22 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
             ui.add_space(theme::SPACE);
             ui.horizontal(|ui| {
                 open_dir = widgets::button(ui, "Открыть папку").clicked();
+                if exporting {
+                    ui.spinner();
+                    ui.label(RichText::new("Экспорт…").color(theme::TEXT_DIM));
+                } else {
+                    export = widgets::button(ui, "Экспорт .mrpack")
+                        .on_hover_text("Сохранить сборку в файл, чтобы поделиться с друзьями")
+                        .clicked();
+                }
                 delete = widgets::danger_button(ui, "Удалить сборку").clicked();
             });
         });
     if save {
         app.save_config();
+    }
+    if export {
+        app.export_mrpack(id);
     }
     if open_dir {
         let dir = app.paths.instance_dir(id);

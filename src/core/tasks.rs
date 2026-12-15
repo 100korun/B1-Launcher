@@ -13,6 +13,7 @@ use super::instance::{Instance, Loader};
 use super::launch::{self, LaunchReporter, LaunchRequest};
 use super::mods::manage::{self, InstalledMod};
 use super::mods::modrinth::{self, SearchResponse, SortIndex};
+use super::mods::mrpack;
 use super::mods::updates::{self, ModUpdate};
 use super::net::Net;
 use super::paths::Paths;
@@ -69,6 +70,16 @@ pub enum Command {
         instance: Instance,
         updates: Vec<ModUpdate>,
     },
+    /// Asks for a `.mrpack` file and imports it.
+    ImportMrpack {
+        existing_ids: Vec<String>,
+    },
+    /// Asks where to save and exports the instance.
+    ExportMrpack {
+        instance: Instance,
+    },
+    /// Asks for a Java executable.
+    PickJava,
 }
 
 /// Notifications from the background to the UI.
@@ -131,6 +142,18 @@ pub enum Event {
         instance_id: String,
         result: Result<usize, String>,
     },
+    ImportProgress {
+        stage: String,
+        done: u64,
+        total: u64,
+    },
+    /// `Ok(None)` when the user cancelled the file dialog.
+    ImportFinished(Result<Option<Instance>, String>),
+    ExportFinished {
+        instance_id: String,
+        result: Result<Option<PathBuf>, String>,
+    },
+    JavaPicked(PathBuf),
 }
 
 /// Something that can wake the UI thread (an `egui::Context` in the app).
@@ -418,6 +441,83 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 });
             });
         }
+        Command::ImportMrpack { existing_ids } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let picked = rfd::AsyncFileDialog::new()
+                    .set_title("Импорт сборки .mrpack")
+                    .add_filter("Сборка Modrinth", &["mrpack"])
+                    .pick_file()
+                    .await;
+                let Some(file) = picked else {
+                    ctx.events.send(Event::ImportFinished(Ok(None)));
+                    return;
+                };
+                ctx.events.send(Event::ImportProgress {
+                    stage: "Распаковка".into(),
+                    done: 0,
+                    total: 0,
+                });
+                let events = ctx.events.clone();
+                let result = mrpack::import(
+                    &ctx.net,
+                    &ctx.paths,
+                    file.path(),
+                    &existing_ids,
+                    move |done, total| {
+                        events.send(Event::ImportProgress {
+                            stage: "Загрузка файлов".into(),
+                            done,
+                            total,
+                        })
+                    },
+                )
+                .await
+                .map(Some)
+                .map_err(|e| e.to_string());
+                ctx.events.send(Event::ImportFinished(result));
+            });
+        }
+        Command::ExportMrpack { instance } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let picked = rfd::AsyncFileDialog::new()
+                    .set_title("Экспорт сборки")
+                    .add_filter("Сборка Modrinth", &["mrpack"])
+                    .set_file_name(format!("{}.mrpack", sanitize_file_name(&instance.name)))
+                    .save_file()
+                    .await;
+                let result = match picked {
+                    None => Ok(None),
+                    Some(file) => {
+                        let mut path = file.path().to_path_buf();
+                        if path.extension().is_none_or(|e| e != "mrpack") {
+                            path.set_extension("mrpack");
+                        }
+                        mrpack::export(&ctx.net, &ctx.paths, &instance, &path)
+                            .await
+                            .map(|()| Some(path))
+                            .map_err(|e| e.to_string())
+                    }
+                };
+                ctx.events.send(Event::ExportFinished {
+                    instance_id: instance.id,
+                    result,
+                });
+            });
+        }
+        Command::PickJava => {
+            let events = ctx.events.clone();
+            tokio::spawn(async move {
+                let mut dialog = rfd::AsyncFileDialog::new().set_title("Выберите Java");
+                if cfg!(windows) {
+                    dialog = dialog.add_filter("Java", &["exe"]);
+                }
+                if let Some(file) = dialog.pick_file().await {
+                    events.send(Event::JavaPicked(file.path().to_path_buf()));
+                }
+            });
+        }
         Command::OpenPath(path) => {
             let events = ctx.events.clone();
             tokio::spawn(async move {
@@ -433,5 +533,37 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 }
             });
         }
+    }
+}
+
+/// Replaces characters that are invalid in file names.
+fn sanitize_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if "<>:\"/\\|?*".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches('.');
+    if trimmed.is_empty() {
+        "modpack".into()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_file_name;
+
+    #[test]
+    fn file_names() {
+        assert_eq!(sanitize_file_name("My: Pack?"), "My_ Pack_");
+        assert_eq!(sanitize_file_name("  ..."), "modpack");
+        assert_eq!(sanitize_file_name("Сборка"), "Сборка");
     }
 }

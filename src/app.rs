@@ -156,6 +156,10 @@ pub struct App {
     pub tab: Tab,
     pub dialog: Option<Dialog>,
     pub browse: BrowseState,
+    /// `.mrpack` import in progress: stage, done, total.
+    pub importing: Option<(String, u64, u64)>,
+    /// Instances being exported.
+    pub exporting: HashSet<String>,
     /// Window was minimized because a game started.
     hidden_for_game: bool,
 }
@@ -199,6 +203,8 @@ impl App {
             tab: Tab::Logs,
             dialog: None,
             browse: BrowseState::default(),
+            importing: None,
+            exporting: HashSet::new(),
             hidden_for_game: false,
         };
         if app.config.selected_instance.is_none() {
@@ -457,6 +463,24 @@ impl App {
         self.send(cmd);
     }
 
+    pub fn import_mrpack(&mut self) {
+        if self.importing.is_some() {
+            return;
+        }
+        self.importing = Some(("Выбор файла".into(), 0, 0));
+        let existing_ids = self.config.instances.iter().map(|i| i.id.clone()).collect();
+        self.send(Command::ImportMrpack { existing_ids });
+    }
+
+    pub fn export_mrpack(&mut self, id: &str) {
+        let Some(instance) = self.config.instance(id).cloned() else {
+            return;
+        };
+        if self.exporting.insert(id.to_string()) {
+            self.send(Command::ExportMrpack { instance });
+        }
+    }
+
     pub fn any_running(&self) -> bool {
         self.states.values().any(|s| s.status == RunStatus::Running)
     }
@@ -528,6 +552,45 @@ impl App {
                     Err(e) => self.toasts.error(format!("Не все моды обновились:\n{e}")),
                 }
                 self.after_mods_changed(&instance_id);
+            }
+            Event::ImportProgress { stage, done, total } => {
+                self.importing = Some((stage, done, total));
+            }
+            Event::ImportFinished(result) => {
+                self.importing = None;
+                match result {
+                    Ok(Some(mut instance)) => {
+                        // Another instance may have taken the id meanwhile.
+                        if self.config.instance(&instance.id).is_some() {
+                            self.toasts.error("Сборка с такой папкой уже есть");
+                            return;
+                        }
+                        instance.created_at = crate::core::instance::now_unix();
+                        self.toasts
+                            .success(format!("Сборка «{}» импортирована", instance.name));
+                        self.add_instance(instance);
+                    }
+                    Ok(None) => {}
+                    Err(e) => self.toasts.error(format!("Импорт не удался: {e}")),
+                }
+            }
+            Event::ExportFinished {
+                instance_id,
+                result,
+            } => {
+                self.exporting.remove(&instance_id);
+                match result {
+                    Ok(Some(path)) => self
+                        .toasts
+                        .success(format!("Сборка сохранена: {}", path.display())),
+                    Ok(None) => {}
+                    Err(e) => self.toasts.error(format!("Экспорт не удался: {e}")),
+                }
+            }
+            Event::JavaPicked(path) => {
+                if let Some(Dialog::Settings(settings)) = self.dialog.as_mut() {
+                    settings.java_path = Some(path.to_string_lossy().into_owned());
+                }
             }
             Event::Error { context, message } => {
                 self.toasts.error(format!("{context}: {message}"));

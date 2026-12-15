@@ -2,4 +2,5 @@
 
 pub mod manage;
 pub mod modrinth;
+pub mod mrpack;
 pub mod updates;
