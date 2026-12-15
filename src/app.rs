@@ -10,8 +10,41 @@ use crate::core::config::Config;
 use crate::core::net::Net;
 use crate::core::paths::Paths;
 use crate::core::tasks::{self, Command, Event, EventSink, Waker};
+use crate::core::version::manifest::VersionManifest;
 use crate::ui::widgets::Toasts;
 use crate::ui::{instance_view, sidebar, theme};
+
+/// State of data loaded in the background.
+#[derive(Debug, Clone, Default)]
+pub enum LoadState<T> {
+    #[default]
+    Idle,
+    Loading,
+    Ready(T),
+    Failed(String),
+}
+
+impl<T> LoadState<T> {
+    pub fn ready(&self) -> Option<&T> {
+        match self {
+            Self::Ready(v) => Some(v),
+            _ => None,
+        }
+    }
+
+    pub fn is_loading(&self) -> bool {
+        matches!(self, Self::Loading)
+    }
+}
+
+impl<T> From<Result<T, String>> for LoadState<T> {
+    fn from(result: Result<T, String>) -> Self {
+        match result {
+            Ok(v) => Self::Ready(v),
+            Err(e) => Self::Failed(e),
+        }
+    }
+}
 
 struct CtxWaker(egui::Context);
 
@@ -29,6 +62,7 @@ pub struct App {
     pub paths: Paths,
     pub config: Config,
     pub toasts: Toasts,
+    pub manifest: LoadState<VersionManifest>,
 }
 
 impl App {
@@ -68,6 +102,15 @@ impl App {
             paths,
             config,
             toasts,
+            manifest: LoadState::Idle,
+        }
+    }
+
+    /// Starts loading the version manifest unless it is loaded or loading.
+    pub fn ensure_manifest(&mut self) {
+        if matches!(self.manifest, LoadState::Idle | LoadState::Failed(_)) {
+            self.manifest = LoadState::Loading;
+            self.send(Command::LoadManifest);
         }
     }
 
@@ -90,6 +133,7 @@ impl App {
                     self.toasts.error(format!("{context}: {message}"));
                 }
                 Event::Info(text) => self.toasts.info(text),
+                Event::ManifestLoaded(result) => self.manifest = result.into(),
             }
         }
     }

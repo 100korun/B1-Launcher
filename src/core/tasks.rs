@@ -10,12 +10,14 @@ use super::config::Config;
 use super::error::LauncherError;
 use super::net::Net;
 use super::paths::Paths;
+use super::version::manifest::{self, VersionManifest};
 
 /// Requests from the UI to the background.
 #[derive(Debug)]
 pub enum Command {
     SaveConfig(Box<Config>),
     OpenPath(PathBuf),
+    LoadManifest,
 }
 
 /// Notifications from the background to the UI.
@@ -23,6 +25,7 @@ pub enum Command {
 pub enum Event {
     Error { context: String, message: String },
     Info(String),
+    ManifestLoaded(Result<VersionManifest, String>),
 }
 
 /// Something that can wake the UI thread (an `egui::Context` in the app).
@@ -80,6 +83,15 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             if let Err(e) = result {
                 ctx.events.error("Сохранение настроек", &e);
             }
+        }
+        Command::LoadManifest => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let result = manifest::fetch_manifest(&ctx.net, &ctx.paths)
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::ManifestLoaded(result));
+            });
         }
         Command::OpenPath(path) => {
             let events = ctx.events.clone();

@@ -7,3 +7,4 @@ pub mod instance;
 pub mod net;
 pub mod paths;
 pub mod tasks;
+pub mod version;
