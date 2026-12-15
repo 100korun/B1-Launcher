@@ -309,24 +309,36 @@ impl Net {
     }
 
     /// Downloads many files concurrently. `on_progress(done, total)` is called
-    /// after each finished file.
+    /// after each finished file. Stops at the first error.
     pub async fn download_all(
         &self,
         items: Vec<DownloadItem>,
-        on_progress: impl Fn(u64, u64) + Sync,
+        on_progress: impl Fn(u64, u64) + Send + Sync + 'static,
     ) -> Result<()> {
         let total = items.len() as u64;
-        let done = AtomicU64::new(0);
+        let done = Arc::new(AtomicU64::new(0));
+        let on_progress = Arc::new(on_progress);
         on_progress(0, total);
-        let mut futures = futures::stream::iter(items.iter().map(|item| async {
-            self.download(item, &|_| {}).await?;
-            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            on_progress(n, total);
-            Ok::<(), LauncherError>(())
-        }))
-        .buffer_unordered(MAX_PARALLEL_DOWNLOADS * 2);
-        while let Some(result) = futures.next().await {
-            result?;
+        let mut set = tokio::task::JoinSet::new();
+        for item in items {
+            let net = self.clone();
+            let done = done.clone();
+            let on_progress = on_progress.clone();
+            set.spawn(async move {
+                net.download(&item, &|_| {}).await?;
+                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                on_progress(n, total);
+                Ok::<(), LauncherError>(())
+            });
+        }
+        while let Some(joined) = set.join_next().await {
+            let result = joined
+                .map_err(|e| LauncherError::Other(format!("Загрузка прервана: {e}")))
+                .and_then(|r| r);
+            if let Err(e) = result {
+                set.abort_all();
+                return Err(e);
+            }
         }
         Ok(())
     }

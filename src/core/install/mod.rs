@@ -1,0 +1,6 @@
+//! Downloading everything a version needs to start.
+
+pub mod assets;
+pub mod client;
+pub mod java;
+pub mod libraries;

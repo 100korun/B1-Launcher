@@ -1,9 +1,12 @@
 //! Launcher core: everything that does not depend on the UI.
 
 pub mod account;
+pub mod archive;
 pub mod config;
 pub mod error;
+pub mod install;
 pub mod instance;
+pub mod launch;
 pub mod net;
 pub mod paths;
 pub mod tasks;

@@ -111,6 +111,39 @@ fn darken(c: Color32) -> Color32 {
     c.gamma_multiply(0.85)
 }
 
+/// Square button with a painted gear icon.
+pub fn gear_button(ui: &mut Ui) -> Response {
+    let size = egui::vec2(theme::BUTTON_HEIGHT + 4.0, theme::BUTTON_HEIGHT + 4.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact(&response);
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(theme::RADIUS),
+            visuals.bg_fill,
+            visuals.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+        let color = if response.hovered() {
+            theme::TEXT
+        } else {
+            theme::TEXT_DIM
+        };
+        let c = rect.center();
+        let r = rect.height() * 0.28;
+        let stroke = Stroke::new(r * 0.38, color);
+        for i in 0..8 {
+            let angle = i as f32 * std::f32::consts::TAU / 8.0;
+            let dir = egui::vec2(angle.cos(), angle.sin());
+            ui.painter()
+                .line_segment([c + dir * r * 0.7, c + dir * r * 1.25], stroke);
+        }
+        ui.painter()
+            .circle_stroke(c, r * 0.72, Stroke::new(r * 0.45, color));
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// Section caption in small caps style.
 pub fn caption(ui: &mut Ui, text: &str) {
     ui.label(

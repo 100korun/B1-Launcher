@@ -14,9 +14,18 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// Resolves the default per-user directory
+    /// Resolves the data directory: `B1_LAUNCHER_HOME` if set, otherwise the
+    /// default per-user directory
     /// (`%APPDATA%\B1 Launcher` on Windows, `~/.local/share/b1launcher` on Linux).
     pub fn default_dirs() -> Result<Self> {
+        // Portable/dev override.
+        if let Some(home) = std::env::var_os("B1_LAUNCHER_HOME").filter(|h| !h.is_empty()) {
+            let root = PathBuf::from(home);
+            return Ok(Self {
+                config_dir: root.clone(),
+                data_dir: root,
+            });
+        }
         let dirs = directories::ProjectDirs::from("", "", "B1 Launcher").ok_or_else(|| {
             LauncherError::Other("Не удалось определить папку пользователя".into())
         })?;

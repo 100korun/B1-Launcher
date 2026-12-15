@@ -57,6 +57,10 @@ impl Account {
     }
 }
 
+pub fn validation_message() -> &'static str {
+    "Ник: 3–16 символов, только латиница, цифры и _"
+}
+
 /// Matches `^[A-Za-z0-9_]{3,16}$`.
 pub fn is_valid_nickname(name: &str) -> bool {
     (3..=16).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
