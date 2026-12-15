@@ -121,7 +121,18 @@ pub async fn launch(
     };
 
     reporter.stage("Подготовка Java", 0, 1);
-    let java_path = resolve_java(&instance, &settings, vanilla.java_major())?;
+    let java_path = {
+        let r = reporter.clone();
+        resolve_java(
+            net,
+            paths,
+            &instance,
+            &settings,
+            version.java_major(),
+            move |done, total| r.stage("Загрузка Java (МБ)", done, total),
+        )
+        .await?
+    };
 
     reporter.stage("Запуск", 0, 1);
     let separator = if cfg!(windows) { ";" } else { ":" };
@@ -225,8 +236,16 @@ fn variables(
     ])
 }
 
-/// Picks the Java executable: instance override, global setting, or `PATH`.
-fn resolve_java(instance: &Instance, settings: &Settings, major: u32) -> Result<PathBuf> {
+/// Picks the Java executable: instance override, global setting, or the
+/// managed runtime (downloaded on first use).
+async fn resolve_java(
+    net: &Net,
+    paths: &Paths,
+    instance: &Instance,
+    settings: &Settings,
+    major: u32,
+    on_progress: impl Fn(u64, u64) + Send + Sync,
+) -> Result<PathBuf> {
     let explicit = instance
         .java_path
         .as_deref()
@@ -235,16 +254,7 @@ fn resolve_java(instance: &Instance, settings: &Settings, major: u32) -> Result<
     if let Some(path) = explicit {
         return java::explicit_java(path);
     }
-    find_on_path(java::java_binary_name()).ok_or_else(|| {
-        LauncherError::JavaNotFound(format!("нужна Java {major}; укажите путь в настройках"))
-    })
-}
-
-fn find_on_path(binary: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(binary))
-        .find(|p| p.is_file())
+    java::ensure_managed(net, paths, major, on_progress).await
 }
 
 #[cfg(test)]
