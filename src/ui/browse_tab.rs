@@ -71,6 +71,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     let installed = app.installed_project_ids(id);
     let installing = app.state(id).mods.installing.clone();
     let mods_ready = app.state(id).mods.list.ready().is_some();
+    let game_busy = app.state(id).is_busy();
     let mut install = None;
     let mut page = None;
 
@@ -90,6 +91,8 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                             CardState::Installing
                         } else if installed.contains(&hit.project_id) {
                             CardState::Installed
+                        } else if game_busy {
+                            CardState::Locked
                         } else if !mods_ready {
                             CardState::Unknown
                         } else {
@@ -157,6 +160,8 @@ enum CardState {
     Installed,
     /// Installed mods are still loading.
     Unknown,
+    /// The game is running or starting.
+    Locked,
 }
 
 /// Returns `true` when "Установить" was clicked.
@@ -208,6 +213,10 @@ fn card(ui: &mut Ui, hit: &SearchHit, state: CardState, width: f32) -> bool {
                     }
                     CardState::Unknown => {
                         ui.spinner();
+                    }
+                    CardState::Locked => {
+                        widgets::primary_button(ui, "Установить", false)
+                            .on_disabled_hover_text("Закройте игру, чтобы устанавливать моды");
                     }
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

@@ -88,6 +88,8 @@ pub struct InstanceState {
     pub logs: VecDeque<String>,
     pub last_error: Option<String>,
     pub mods: ModsState,
+    /// The user pressed "Остановить": the exit code is not an error.
+    pub kill_requested: bool,
 }
 
 impl Default for InstanceState {
@@ -97,6 +99,7 @@ impl Default for InstanceState {
             logs: VecDeque::new(),
             last_error: None,
             mods: ModsState::default(),
+            kill_requested: false,
         }
     }
 }
@@ -125,6 +128,11 @@ impl InstanceState {
 
     pub fn is_busy(&self) -> bool {
         self.status != RunStatus::Idle
+    }
+
+    /// Mods are being installed, updated, renamed or removed.
+    pub fn mods_busy(&self) -> bool {
+        self.mods.busy || self.mods.updating || !self.mods.installing.is_empty()
     }
 }
 
@@ -364,6 +372,11 @@ impl App {
         if self.state(id).is_busy() {
             return;
         }
+        if self.state(id).mods_busy() {
+            self.toasts
+                .error("Дождитесь окончания установки или обновления модов");
+            return;
+        }
         let Some(account) = self.config.selected_account().cloned() else {
             self.toasts.error("Сначала добавьте ник внизу слева");
             self.dialog = Some(Dialog::accounts());
@@ -378,6 +391,7 @@ impl App {
                 total: 0,
             };
             state.last_error = None;
+            state.kill_requested = false;
             state.logs.clear();
         }
         if let Some(inst) = self.config.instance_mut(id) {
@@ -392,6 +406,7 @@ impl App {
     }
 
     pub fn kill(&mut self, id: &str) {
+        self.state(id).kill_requested = true;
         self.send(Command::Kill {
             instance_id: id.to_string(),
         });
@@ -434,6 +449,10 @@ impl App {
         let Some(instance) = self.config.instance(id).cloned() else {
             return;
         };
+        if self.state(id).is_busy() {
+            self.toasts.error("Закройте игру, чтобы устанавливать моды");
+            return;
+        }
         let installed = self.installed_project_ids(id);
         if !self
             .state(id)
@@ -726,18 +745,24 @@ impl App {
                 }
             }
             Event::GameExited { instance_id, code } => {
+                let selected =
+                    self.config.selected_instance.as_deref() == Some(instance_id.as_str());
                 let state = self.state(&instance_id);
                 state.status = RunStatus::Idle;
+                let killed = std::mem::take(&mut state.kill_requested);
                 let message = match code {
+                    _ if killed => "[B1 Launcher] Игра остановлена".to_string(),
                     Some(0) | None => "[B1 Launcher] Игра закрыта".to_string(),
                     Some(code) => format!("[B1 Launcher] Игра завершилась с кодом {code}"),
                 };
                 state.push_log(message);
-                if let Some(code) = code.filter(|c| *c != 0) {
+                if let Some(code) = code.filter(|c| *c != 0 && !killed) {
                     state.last_error = Some(format!(
                         "Игра завершилась с ошибкой (код {code}). Подробности во вкладке «Логи»."
                     ));
-                    self.tab = Tab::Logs;
+                    if selected {
+                        self.tab = Tab::Logs;
+                    }
                 }
                 self.restore_window(ctx);
             }

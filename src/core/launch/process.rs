@@ -208,7 +208,7 @@ async fn pump(stream: impl AsyncRead + Unpin, on_line: impl Fn(String)) {
         match reader.read_until(b'\n', &mut buf).await {
             Ok(0) | Err(_) => break,
             Ok(_) => {
-                let line = String::from_utf8_lossy(&buf);
+                let line = decode_line(&buf);
                 let line = line.trim_end_matches(['\r', '\n']);
                 for out in parser.feed(line) {
                     on_line(out);
@@ -218,9 +218,41 @@ async fn pump(stream: impl AsyncRead + Unpin, on_line: impl Fn(String)) {
     }
 }
 
+/// UTF-8 when valid; otherwise Windows-1251, the code page old Java logging
+/// (`java.util.logging`) uses on Russian Windows regardless of our flags.
+pub fn decode_line(bytes: &[u8]) -> String {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_string();
+    }
+    bytes
+        .iter()
+        .map(|&b| match b {
+            0x00..=0x7F => b as char,
+            0xC0..=0xFF => char::from_u32(0x0410 + u32::from(b - 0xC0)).unwrap_or('\u{FFFD}'),
+            0xA8 => 'Ё',
+            0xB8 => 'ё',
+            0xB9 => '№',
+            0xA0 => '\u{00A0}',
+            0xAB => '«',
+            0xBB => '»',
+            0x96 => '–',
+            0x97 => '—',
+            _ => '\u{FFFD}',
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_utf8_and_cp1251() {
+        assert_eq!(decode_line("Привет".as_bytes()), "Привет");
+        // "дек 15" in Windows-1251.
+        assert_eq!(decode_line(&[0xE4, 0xE5, 0xEA, b' ', b'1', b'5']), "дек 15");
+        assert_eq!(decode_line(&[0xA8, 0xB8]), "Ёё");
+    }
 
     #[test]
     fn plain_lines_pass_through() {

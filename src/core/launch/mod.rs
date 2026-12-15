@@ -165,6 +165,18 @@ pub async fn launch(
     user_args.extend(args::split_user_args(&instance.jvm_args));
 
     let mut command = vec![format!("-Xmx{memory}M")];
+    // Java writes to pipes in the system code page (cp1251 on Russian
+    // Windows); ask for UTF-8 so the log tab shows Cyrillic correctly.
+    // `sun.*` covers Java 8-17, the plain names cover Java 18+.
+    command.extend(
+        [
+            "-Dstdout.encoding=UTF-8",
+            "-Dstderr.encoding=UTF-8",
+            "-Dsun.stdout.encoding=UTF-8",
+            "-Dsun.stderr.encoding=UTF-8",
+        ]
+        .map(String::from),
+    );
     command.extend(args::default_gc_args(&user_args));
     command.extend(user_args);
     if let Some(arg) = logging_arg {
@@ -336,6 +348,17 @@ mod smoke {
         assert!(
             lines.iter().any(|l| l.contains("Steve")),
             "player name not in log"
+        );
+        // The game must really get to rendering, not crash right after login.
+        assert!(
+            !lines
+                .iter()
+                .any(|l| l.contains("NoClassDefFoundError") || l.contains("Crash report saved")),
+            "the game crashed"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains("LWJGL")),
+            "LWJGL never initialized"
         );
     }
 }
