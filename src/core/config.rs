@@ -11,6 +11,8 @@ use super::instance::Instance;
 pub const DEFAULT_MEMORY_MB: u32 = 4096;
 pub const MIN_MEMORY_MB: u32 = 1024;
 pub const MAX_MEMORY_MB: u32 = 32768;
+/// Memory slider step.
+pub const MEMORY_STEP_MB: u32 = 512;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

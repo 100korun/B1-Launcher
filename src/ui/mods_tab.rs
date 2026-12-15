@@ -126,7 +126,7 @@ fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
         ui.add(
             egui::TextEdit::singleline(filter)
                 .hint_text("Фильтр по названию")
-                .desired_width(theme::DIALOG_WIDTH / 2.0),
+                .desired_width(theme::FILTER_WIDTH),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if widgets::button(ui, "Открыть папку").clicked() {
@@ -184,7 +184,7 @@ fn mod_row(
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             let icon = m.project.as_ref().and_then(|p| p.icon_url.as_deref());
-            widgets::mod_icon(ui, icon, &title, theme::ICON_SM + 8.0);
+            widgets::mod_icon(ui, icon, &title, theme::MOD_ROW_ICON);
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     let color = if m.local.enabled {

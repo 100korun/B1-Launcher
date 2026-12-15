@@ -144,7 +144,10 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
             let rect = response.rect;
             let bar = egui::Rect::from_min_size(
                 rect.left_top() + egui::vec2(0.0, theme::SPACE_SM),
-                egui::vec2(3.0, rect.height() - 2.0 * theme::SPACE_SM),
+                egui::vec2(
+                    theme::SELECTION_BAR_WIDTH,
+                    rect.height() - 2.0 * theme::SPACE_SM,
+                ),
             );
             ui.painter()
                 .rect_filled(bar, CornerRadius::same(theme::RADIUS_SM), theme::ACCENT);
@@ -171,7 +174,7 @@ fn update_banner(app: &mut App, ui: &mut Ui) {
     let mut clicked = false;
     egui::Frame::new()
         .fill(theme::ACCENT_DIM)
-        .stroke(Stroke::new(1.0, theme::ACCENT))
+        .stroke(Stroke::new(theme::STROKE, theme::ACCENT))
         .corner_radius(CornerRadius::same(theme::RADIUS))
         .inner_margin(egui::Margin::same(theme::CARD_MARGIN / 2 + 2))
         .show(ui, |ui| {
@@ -225,7 +228,7 @@ fn account_bar(app: &mut App, ui: &mut Ui) {
         egui::ComboBox::from_id_salt("account")
             .selected_text(RichText::new(selected_name).color(theme::TEXT))
             .width(width)
-            .height(theme::BUTTON_HEIGHT * 8.0)
+            .height(theme::COMBO_LIST_HEIGHT)
             .show_ui(ui, |ui| {
                 for (i, acc) in app.config.accounts.iter().enumerate() {
                     let selected = app.config.selected_account == Some(i);

@@ -5,8 +5,22 @@ use std::path::{Component, Path, PathBuf};
 
 use super::error::{IoContext, LauncherError, Result};
 
+/// Upper bound for everything one archive may unpack (zip-bomb guard).
+pub const MAX_EXTRACT_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
+/// Windows device names (`CON`, `NUL.txt`, `COM1`…), case-insensitive.
+pub fn is_reserved_windows_name(name: &str) -> bool {
+    const RESERVED: [&str; 22] = [
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    RESERVED.contains(&stem.to_ascii_lowercase().as_str())
+}
+
 /// Joins an archive entry name onto `base`, rejecting anything that could
-/// escape it: absolute paths, drive letters, `..`, and Windows device names.
+/// escape it or that Windows would silently rewrite: absolute paths, drive
+/// letters, `..`, device names, trailing dots and spaces.
 pub fn safe_join(base: &Path, entry: &str) -> Result<PathBuf> {
     let unsafe_path = || LauncherError::UnsafePath(entry.to_string());
     let normalized = entry.replace('\\', "/");
@@ -19,6 +33,9 @@ pub fn safe_join(base: &Path, entry: &str) -> Result<PathBuf> {
         match part {
             "" | "." => continue,
             ".." => return Err(unsafe_path()),
+            p if is_reserved_windows_name(p) || p.ends_with('.') || p.ends_with(' ') => {
+                return Err(unsafe_path());
+            }
             p => {
                 // Re-check with the platform parser (catches prefixes on Windows).
                 let mut comps = Path::new(p).components();
@@ -44,6 +61,18 @@ pub fn extract_zip(
     dest: &Path,
     map: impl Fn(&str) -> Option<String>,
 ) -> Result<usize> {
+    extract_zip_ext(archive, dest, map, false)
+}
+
+/// Like [`extract_zip`]; with `keep_same_size`, files that already exist with
+/// the entry's size are left alone (they may be locked by a running game).
+pub fn extract_zip_ext(
+    archive: &Path,
+    dest: &Path,
+    map: impl Fn(&str) -> Option<String>,
+    keep_same_size: bool,
+) -> Result<usize> {
+    let mut total = 0u64;
     let file = std::fs::File::open(archive).ctx(archive)?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file))?;
     let mut count = 0;
@@ -55,11 +84,14 @@ pub fn extract_zip(
         let name = entry.name()?.into_owned();
         let Some(rel) = map(&name) else { continue };
         let out = safe_join(dest, &rel)?;
+        if keep_same_size && std::fs::metadata(&out).is_ok_and(|m| m.len() == entry.size()) {
+            continue;
+        }
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent).ctx(parent)?;
         }
         let mut file = std::fs::File::create(&out).ctx(&out)?;
-        std::io::copy(&mut entry, &mut file).ctx(&out)?;
+        total += copy_limited(&mut entry, &mut file, MAX_EXTRACT_BYTES - total, &out)?;
         #[cfg(unix)]
         if let Some(mode) = entry.unix_mode() {
             use std::os::unix::fs::PermissionsExt;
@@ -76,6 +108,7 @@ pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<usize> {
     let gz = flate2::read::GzDecoder::new(std::io::BufReader::new(file));
     let mut tar = tar::Archive::new(gz);
     let mut count = 0;
+    let mut total = 0u64;
     for entry in tar.entries().ctx(archive)? {
         let mut entry = entry.ctx(archive)?;
         let kind = entry.header().entry_type();
@@ -88,7 +121,7 @@ pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<usize> {
             std::fs::create_dir_all(parent).ctx(parent)?;
         }
         let mut file = std::fs::File::create(&out).ctx(&out)?;
-        std::io::copy(&mut entry, &mut file).ctx(&out)?;
+        total += copy_limited(&mut entry, &mut file, MAX_EXTRACT_BYTES - total, &out)?;
         #[cfg(unix)]
         if let Ok(mode) = entry.header().mode() {
             use std::os::unix::fs::PermissionsExt;
@@ -97,6 +130,23 @@ pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<usize> {
         count += 1;
     }
     Ok(count)
+}
+
+/// Copies at most `limit` bytes; more data means the archive is too large.
+fn copy_limited(
+    src: &mut impl Read,
+    dst: &mut impl std::io::Write,
+    limit: u64,
+    path: &Path,
+) -> Result<u64> {
+    let copied = std::io::copy(&mut src.take(limit.saturating_add(1)), dst).ctx(path)?;
+    if copied > limit {
+        let _ = std::fs::remove_file(path);
+        return Err(LauncherError::Archive(
+            "архив распаковывается в слишком большой объём".into(),
+        ));
+    }
+    Ok(copied)
 }
 
 /// Reads one file from a zip archive into memory.
@@ -148,6 +198,11 @@ mod tests {
             "",
             ".",
             "a/\0b",
+            "CON",
+            "overrides/nul.txt",
+            "config/Com1",
+            "a/file.",
+            "a/file ",
         ] {
             assert!(safe_join(base, bad).is_err(), "{bad:?} must be rejected");
         }

@@ -116,6 +116,18 @@ pub fn managed_java(paths: &Paths, major: u32) -> Option<PathBuf> {
     find_java_in(&managed_home(paths, major))
 }
 
+fn install_lock(major: u32) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static LOCKS: OnceLock<Mutex<HashMap<u32, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    let map = LOCKS.get_or_init(Mutex::default);
+    let mut map = match map.lock() {
+        Ok(m) => m,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    map.entry(major).or_default().clone()
+}
+
 /// Returns the managed Java for `major`, downloading it first if missing.
 /// `on_progress(done_mb, total_mb)` reports the download.
 pub async fn ensure_managed(
@@ -124,6 +136,12 @@ pub async fn ensure_managed(
     major: u32,
     on_progress: impl Fn(u64, u64) + Send + Sync,
 ) -> Result<PathBuf> {
+    if let Some(java) = managed_java(paths, major) {
+        return Ok(java);
+    }
+    // Two launches needing the same runtime must not install it twice.
+    let lock = install_lock(major);
+    let _guard = lock.lock().await;
     if let Some(java) = managed_java(paths, major) {
         return Ok(java);
     }

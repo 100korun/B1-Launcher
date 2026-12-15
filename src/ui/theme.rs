@@ -73,6 +73,30 @@ pub const DIALOG_WIDE: f32 = 560.0;
 pub const TOAST_WIDTH: f32 = 340.0;
 pub const LOG_LINES_MAX: usize = 5000;
 
+/// Regular border width.
+pub const STROKE: f32 = 1.0;
+/// Underline of the active tab.
+pub const STROKE_THICK: f32 = 2.0;
+/// Accent bar left of the selected instance.
+pub const SELECTION_BAR_WIDTH: f32 = 3.0;
+/// Brightness change of custom buttons on hover / press.
+pub const HOVER_GAIN: f32 = 1.15;
+pub const PRESS_GAIN: f32 = 0.85;
+/// Square icon buttons (settings gear).
+pub const ICON_BUTTON: f32 = BUTTON_HEIGHT + 4.0;
+/// Icon size in the installed mods list.
+pub const MOD_ROW_ICON: f32 = ICON_SM + 8.0;
+/// Gap between the toggle knob and its track.
+pub const TOGGLE_INSET: f32 = 3.0;
+/// Text field widths in dialogs and settings.
+pub const FIELD_WIDTH: f32 = DIALOG_WIDTH - 80.0;
+pub const FIELD_WIDTH_WIDE: f32 = DIALOG_WIDTH - 40.0;
+pub const FIELD_WIDTH_WITH_BUTTON: f32 = DIALOG_WIDTH - 140.0;
+pub const NAME_FIELD_WIDTH: f32 = DIALOG_WIDTH - 120.0;
+pub const FILTER_WIDTH: f32 = DIALOG_WIDTH / 2.0;
+/// Height of opened combo box lists.
+pub const COMBO_LIST_HEIGHT: f32 = BUTTON_HEIGHT * 10.0;
+
 // ---- Text -------------------------------------------------------------------
 
 pub const FONT_SMALL: f32 = 12.0;
@@ -180,7 +204,7 @@ pub fn apply(ctx: &egui::Context) {
         v.override_text_color = None;
         v.panel_fill = BG;
         v.window_fill = PANEL;
-        v.window_stroke = Stroke::new(1.0, BORDER);
+        v.window_stroke = Stroke::new(STROKE, BORDER);
         v.window_corner_radius = CornerRadius::same(RADIUS_LG);
         v.menu_corner_radius = CornerRadius::same(RADIUS);
         v.window_shadow = Shadow {
@@ -202,41 +226,41 @@ pub fn apply(ctx: &egui::Context) {
         v.warn_fg_color = WARNING;
         v.error_fg_color = DANGER;
         v.selection.bg_fill = ACCENT_DIM;
-        v.selection.stroke = Stroke::new(1.0, ACCENT);
+        v.selection.stroke = Stroke::new(STROKE, ACCENT);
         v.slider_trailing_fill = true;
 
         let radius = CornerRadius::same(RADIUS);
         let w = &mut v.widgets;
         w.noninteractive.bg_fill = PANEL;
         w.noninteractive.weak_bg_fill = PANEL;
-        w.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-        w.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_DIM);
+        w.noninteractive.bg_stroke = Stroke::new(STROKE, BORDER);
+        w.noninteractive.fg_stroke = Stroke::new(STROKE, TEXT_DIM);
         w.noninteractive.corner_radius = radius;
 
         w.inactive.bg_fill = CARD;
         w.inactive.weak_bg_fill = CARD;
-        w.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-        w.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+        w.inactive.bg_stroke = Stroke::new(STROKE, BORDER);
+        w.inactive.fg_stroke = Stroke::new(STROKE, TEXT);
         w.inactive.corner_radius = radius;
 
         w.hovered.bg_fill = CARD_HOVER;
         w.hovered.weak_bg_fill = CARD_HOVER;
-        w.hovered.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
+        w.hovered.bg_stroke = Stroke::new(STROKE, BORDER_STRONG);
         w.hovered.fg_stroke = Stroke::new(1.5, TEXT);
         w.hovered.corner_radius = radius;
         w.hovered.expansion = 0.0;
 
         w.active.bg_fill = BORDER_STRONG;
         w.active.weak_bg_fill = BORDER_STRONG;
-        w.active.bg_stroke = Stroke::new(1.0, ACCENT);
+        w.active.bg_stroke = Stroke::new(STROKE, ACCENT);
         w.active.fg_stroke = Stroke::new(1.5, TEXT);
         w.active.corner_radius = radius;
         w.active.expansion = 0.0;
 
         w.open.bg_fill = CARD_HOVER;
         w.open.weak_bg_fill = CARD_HOVER;
-        w.open.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
-        w.open.fg_stroke = Stroke::new(1.0, TEXT);
+        w.open.bg_stroke = Stroke::new(STROKE, BORDER_STRONG);
+        w.open.fg_stroke = Stroke::new(STROKE, TEXT);
         w.open.corner_radius = radius;
     });
 }
@@ -246,7 +270,7 @@ pub fn sidebar_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(SIDEBAR_BG)
         .inner_margin(Margin::same(PANEL_MARGIN))
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(STROKE, BORDER))
 }
 
 /// Frame for the main area.
@@ -260,7 +284,7 @@ pub fn central_frame() -> egui::Frame {
 pub fn card_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(CARD)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(STROKE, BORDER))
         .corner_radius(CornerRadius::same(RADIUS_LG))
         .inner_margin(Margin::same(CARD_MARGIN))
 }
@@ -269,7 +293,7 @@ pub fn card_frame() -> egui::Frame {
 pub fn dialog_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(PANEL)
-        .stroke(Stroke::new(1.0, BORDER_STRONG))
+        .stroke(Stroke::new(STROKE, BORDER_STRONG))
         .corner_radius(CornerRadius::same(RADIUS_LG))
         .inner_margin(Margin::same(PANEL_MARGIN + 4))
         .shadow(Shadow {
@@ -284,7 +308,7 @@ pub fn dialog_frame() -> egui::Frame {
 pub fn error_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(DANGER_DIM)
-        .stroke(Stroke::new(1.0, DANGER))
+        .stroke(Stroke::new(STROKE, DANGER))
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::same(CARD_MARGIN))
 }

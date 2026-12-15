@@ -5,7 +5,7 @@ use eframe::egui::{self, RichText, Ui};
 use super::dialogs::Dialog;
 use super::{theme, widgets};
 use crate::app::App;
-use crate::core::config::{MAX_MEMORY_MB, MIN_MEMORY_MB};
+use crate::core::config::{MAX_MEMORY_MB, MEMORY_STEP_MB, MIN_MEMORY_MB};
 use crate::core::tasks::Command;
 
 pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
@@ -31,7 +31,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                         ui.label("Название");
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut instance.name)
-                                .desired_width(theme::DIALOG_WIDTH - 120.0)
+                                .desired_width(theme::NAME_FIELD_WIDTH)
                                 .char_limit(48),
                         );
                         if r.lost_focus() {
@@ -75,7 +75,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                             if let Some(mem) = instance.memory_mb.as_mut() {
                                 let r = ui.add(
                                     egui::Slider::new(mem, MIN_MEMORY_MB..=MAX_MEMORY_MB)
-                                        .step_by(512.0)
+                                        .step_by(f64::from(MEMORY_STEP_MB))
                                         .suffix(" МБ"),
                                 );
                                 if r.drag_stopped() || (r.changed() && !r.dragged()) {

@@ -151,6 +151,12 @@ pub fn pack_downloads(index: &PackIndex, game_dir: &Path) -> Result<Vec<Download
     let mut items = Vec::new();
     for f in index.files.iter().filter(|f| client_needs(f)) {
         let path = archive::safe_join(game_dir, &f.path)?;
+        // Every file must be verifiable: an empty hash would skip the check.
+        let sha1_ok =
+            f.hashes.sha1.len() == 40 && f.hashes.sha1.chars().all(|c| c.is_ascii_hexdigit());
+        if !sha1_ok {
+            return Err(LauncherError::parse(&f.path, "нет корректного sha1"));
+        }
         let url = f.downloads.iter().find(|u| url_allowed(u)).ok_or_else(|| {
             LauncherError::ForbiddenUrl(
                 f.downloads
@@ -192,15 +198,13 @@ pub async fn import(
     } else {
         index.name.trim().chars().take(48).collect()
     };
-    let existing: Vec<&str> = existing_ids.iter().map(String::as_str).collect();
-    let id = instance::make_instance_id(&name, &existing);
+    let reserve_paths = paths.clone();
+    let reserve_name = name.clone();
+    let taken = existing_ids.to_vec();
+    let id =
+        net::run_blocking(move || instance::reserve_dir(&reserve_paths, &reserve_name, &taken))
+            .await?;
     let game_dir = paths.instance_dir(&id);
-    if game_dir.exists() {
-        return Err(LauncherError::Other(format!(
-            "Папка {} уже существует",
-            game_dir.display()
-        )));
-    }
 
     let result = async {
         let src = archive_path.to_path_buf();
@@ -444,7 +448,7 @@ mod tests {
         idx.files.push(PackFile {
             path: "mods/a.jar".into(),
             hashes: PackHashes {
-                sha1: "00".into(),
+                sha1: "0".repeat(40),
                 sha512: "00".into(),
             },
             env: Some(PackEnv {
@@ -457,7 +461,7 @@ mod tests {
         idx.files.push(PackFile {
             path: "mods/server-only.jar".into(),
             hashes: PackHashes {
-                sha1: "11".into(),
+                sha1: "1".repeat(40),
                 sha512: "11".into(),
             },
             env: Some(PackEnv {
@@ -513,7 +517,7 @@ mod tests {
         bad.files.push(PackFile {
             path: "mods/b.jar".into(),
             hashes: PackHashes {
-                sha1: "00".into(),
+                sha1: "0".repeat(40),
                 sha512: "00".into(),
             },
             env: None,

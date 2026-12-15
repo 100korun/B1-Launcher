@@ -104,7 +104,12 @@ pub async fn launch(
         })
         .await?;
     }
-    let natives_dir = paths.version_dir(&version.id).join("natives");
+    // Per instance: a running game keeps its DLLs locked, so two instances of
+    // the same version must not share (and overwrite) one natives folder.
+    let natives_dir = paths
+        .version_dir(&version.id)
+        .join("natives")
+        .join(&instance.id);
     if !libs.natives.is_empty() {
         reporter.stage("Распаковка natives", 0, 1);
         let natives = libs.natives.clone();

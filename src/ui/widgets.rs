@@ -46,7 +46,7 @@ pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
     ui.add(
         egui::Button::new(RichText::new(text).color(theme::DANGER))
             .fill(theme::DANGER_DIM)
-            .stroke(Stroke::new(1.0, theme::DANGER))
+            .stroke(Stroke::new(theme::STROKE, theme::DANGER))
             .min_size(egui::vec2(0.0, theme::BUTTON_HEIGHT)),
     )
 }
@@ -101,19 +101,19 @@ fn lighten(c: Color32) -> Color32 {
     if c == theme::ACCENT {
         return theme::ACCENT_HOVER;
     }
-    c.gamma_multiply(1.15)
+    c.gamma_multiply(theme::HOVER_GAIN)
 }
 
 fn darken(c: Color32) -> Color32 {
     if c == theme::ACCENT {
         return theme::ACCENT_PRESSED;
     }
-    c.gamma_multiply(0.85)
+    c.gamma_multiply(theme::PRESS_GAIN)
 }
 
 /// Square button with a painted gear icon.
 pub fn gear_button(ui: &mut Ui) -> Response {
-    let size = egui::vec2(theme::BUTTON_HEIGHT + 4.0, theme::BUTTON_HEIGHT + 4.0);
+    let size = egui::vec2(theme::ICON_BUTTON, theme::ICON_BUTTON);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact(&response);
@@ -201,8 +201,11 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(r as u8), fill);
         let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
-        ui.painter()
-            .circle_filled(egui::pos2(x, rect.center().y), r - 3.0, theme::TEXT);
+        ui.painter().circle_filled(
+            egui::pos2(x, rect.center().y),
+            r - theme::TOGGLE_INSET,
+            theme::TEXT,
+        );
     }
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -363,7 +366,7 @@ impl Toasts {
                     };
                     let resp = egui::Frame::new()
                         .fill(theme::PANEL)
-                        .stroke(Stroke::new(1.0, accent))
+                        .stroke(Stroke::new(theme::STROKE, accent))
                         .corner_radius(CornerRadius::same(theme::RADIUS))
                         .inner_margin(Margin::same(theme::CARD_MARGIN))
                         .show(ui, |ui| {

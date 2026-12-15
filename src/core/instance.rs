@@ -104,7 +104,7 @@ pub fn make_instance_id(name: &str, existing: &[&str]) -> String {
     }
     let base = base.trim_matches(|c| c == '-' || c == '.' || c == '_');
     let mut base: String = base.chars().take(32).collect();
-    if base.is_empty() || is_reserved_windows_name(&base) {
+    if base.is_empty() || crate::core::archive::is_reserved_windows_name(&base) {
         base = format!("instance-{base}").trim_end_matches('-').to_string();
     }
     let taken = |candidate: &str| existing.iter().any(|e| e.eq_ignore_ascii_case(candidate));
@@ -117,18 +117,54 @@ pub fn make_instance_id(name: &str, existing: &[&str]) -> String {
         .unwrap_or(base)
 }
 
-fn is_reserved_windows_name(name: &str) -> bool {
-    const RESERVED: [&str; 22] = [
-        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-    ];
-    let stem = name.split('.').next().unwrap_or(name);
-    RESERVED.contains(&stem.to_ascii_lowercase().as_str())
+/// Picks an id for `name` and atomically creates its folder, so concurrent
+/// creations (or a folder whose deletion is still pending) never share one.
+pub fn reserve_dir(
+    paths: &crate::core::paths::Paths,
+    name: &str,
+    taken: &[String],
+) -> crate::core::error::Result<String> {
+    use crate::core::error::{IoContext, LauncherError};
+    let root = paths.instances();
+    std::fs::create_dir_all(&root).ctx(&root)?;
+    let mut taken: Vec<String> = taken.to_vec();
+    for _ in 0..1000 {
+        let refs: Vec<&str> = taken.iter().map(String::as_str).collect();
+        let id = make_instance_id(name, &refs);
+        let dir = root.join(&id);
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(id),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => taken.push(id),
+            Err(e) => return Err(LauncherError::io(dir.display().to_string(), e)),
+        }
+    }
+    Err(LauncherError::Other(
+        "Не удалось подобрать имя папки для сборки".into(),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserves_unique_dirs() {
+        let dir = std::env::temp_dir().join(format!("b1-reserve-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = crate::core::paths::Paths {
+            config_dir: dir.clone(),
+            data_dir: dir.clone(),
+        };
+        let a = reserve_dir(&paths, "Pack", &[]).unwrap();
+        let b = reserve_dir(&paths, "Pack", &[]).unwrap();
+        let c = reserve_dir(&paths, "Pack", &["pack-3".to_string()]).unwrap();
+        assert_eq!(
+            (a.as_str(), b.as_str(), c.as_str()),
+            ("pack", "pack-2", "pack-4")
+        );
+        assert!(paths.instance_dir("pack-2").is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn instance_ids() {

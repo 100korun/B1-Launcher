@@ -149,7 +149,7 @@ fn tabs(app: &mut App, ui: &mut Ui, mods: bool) {
                 ui.painter().hline(
                     r.x_range(),
                     r.bottom() + theme::SPACE_XS,
-                    egui::Stroke::new(2.0, theme::ACCENT),
+                    egui::Stroke::new(theme::STROKE_THICK, theme::ACCENT),
                 );
             }
             if response.clicked() {

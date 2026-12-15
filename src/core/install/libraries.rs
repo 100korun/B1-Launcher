@@ -179,14 +179,19 @@ pub fn extract_natives(natives: &[NativeFile], dest: &Path) -> Result<()> {
     std::fs::create_dir_all(dest)
         .map_err(|e| crate::core::error::LauncherError::io(dest.display().to_string(), e))?;
     for native in natives {
-        archive::extract_zip(&native.file.path, dest, |name| {
-            let excluded = name.starts_with("META-INF/")
-                || native
-                    .exclude
-                    .iter()
-                    .any(|ex| name.starts_with(ex.as_str()));
-            (!excluded).then(|| name.to_string())
-        })?;
+        archive::extract_zip_ext(
+            &native.file.path,
+            dest,
+            |name| {
+                let excluded = name.starts_with("META-INF/")
+                    || native
+                        .exclude
+                        .iter()
+                        .any(|ex| name.starts_with(ex.as_str()));
+                (!excluded).then(|| name.to_string())
+            },
+            true,
+        )?;
     }
     Ok(())
 }

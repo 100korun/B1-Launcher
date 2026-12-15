@@ -150,14 +150,24 @@ fn library_key(name: &str) -> String {
 /// Applies a child profile (`inheritsFrom`) on top of its parent.
 /// Libraries are combined with the child's taking precedence, `mainClass`
 /// comes from the child, argument lists are concatenated.
+///
+/// Only parent entries overridden by the child are dropped: duplicates inside
+/// the parent (same artifact with different OS rules) are kept, since the
+/// rules decide later which one applies.
 pub fn merge(parent: VersionJson, child: VersionJson) -> VersionJson {
-    let mut seen = HashSet::new();
+    let child_keys: HashSet<String> = child
+        .libraries
+        .iter()
+        .map(|l| library_key(&l.name))
+        .collect();
     let mut libraries = Vec::with_capacity(parent.libraries.len() + child.libraries.len());
-    for lib in child.libraries.into_iter().chain(parent.libraries) {
-        if seen.insert(library_key(&lib.name)) {
-            libraries.push(lib);
-        }
-    }
+    libraries.extend(child.libraries);
+    libraries.extend(
+        parent
+            .libraries
+            .into_iter()
+            .filter(|l| !child_keys.contains(&library_key(&l.name))),
+    );
     let arguments = match (parent.arguments, child.arguments) {
         (Some(p), Some(c)) => Some(Arguments {
             game: p.game.into_iter().chain(c.game).collect(),
@@ -340,6 +350,29 @@ mod tests {
         let names: Vec<&str> = merged.libraries.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(names, vec!["org.ow2.asm:asm:9.6", "a:b:1"]);
         assert_eq!(merged.main_class.as_deref(), Some("P"));
+    }
+
+    #[test]
+    fn merge_keeps_parent_duplicates_with_rules() {
+        let parent: VersionJson = serde_json::from_str(&fixture("version_1.12.2.json")).unwrap();
+        let lwjgl_before = parent
+            .libraries
+            .iter()
+            .filter(|l| l.name.starts_with("org.lwjgl.lwjgl:lwjgl:"))
+            .count();
+        assert!(
+            lwjgl_before >= 2,
+            "fixture has OS-specific LWJGL duplicates"
+        );
+        let child: VersionJson =
+            serde_json::from_str(r#"{"id":"c","inheritsFrom":"1.12.2","libraries":[]}"#).unwrap();
+        let merged = merge(parent, child);
+        let lwjgl_after = merged
+            .libraries
+            .iter()
+            .filter(|l| l.name.starts_with("org.lwjgl.lwjgl:lwjgl:"))
+            .count();
+        assert_eq!(lwjgl_before, lwjgl_after);
     }
 
     #[test]

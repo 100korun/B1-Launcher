@@ -1,5 +1,6 @@
 //! Shared HTTP client, hashed downloads with progress, concurrency limit.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -145,19 +146,48 @@ impl DownloadItem {
 pub struct Net {
     client: reqwest::Client,
     semaphore: Arc<Semaphore>,
+    /// Limits concurrent hash checks of existing files (disk-bound work).
+    verify: Arc<Semaphore>,
+    /// One lock per destination so two tasks never write the same `.part`.
+    path_locks: Arc<std::sync::Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl Net {
     pub fn new() -> Result<Self> {
+        // Never follow a redirect away from HTTPS.
+        let redirects = reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.url().scheme() != "https" {
+                attempt.error("redirect to a non-HTTPS address")
+            } else if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else {
+                attempt.follow()
+            }
+        });
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(60))
+            .redirect(redirects)
             .build()?;
         Ok(Self {
             client,
             semaphore: Arc::new(Semaphore::new(MAX_PARALLEL_DOWNLOADS)),
+            verify: Arc::new(Semaphore::new(MAX_PARALLEL_DOWNLOADS)),
+            path_locks: Arc::default(),
         })
+    }
+
+    fn path_lock(&self, path: &Path) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = match self.path_locks.lock() {
+            Ok(l) => l,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        // Drop locks nobody holds any more so the map stays small.
+        if locks.len() > 4096 {
+            locks.retain(|_, l| Arc::strong_count(l) > 1);
+        }
+        locks.entry(path.to_path_buf()).or_default().clone()
     }
 
     pub async fn get_json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
@@ -225,7 +255,17 @@ impl Net {
         item: &DownloadItem,
         on_bytes: &(dyn Fn(u64) + Sync),
     ) -> Result<()> {
-        if Self::is_valid(item).await? {
+        let lock = self.path_lock(&item.path);
+        let _guard = lock.lock().await;
+        let valid = {
+            let _permit = self
+                .verify
+                .acquire()
+                .await
+                .map_err(|_| LauncherError::Cancelled)?;
+            Self::is_valid(item).await?
+        };
+        if valid {
             return Ok(());
         }
         let mut last_err = None;

@@ -77,6 +77,8 @@ pub struct ModsState {
     pub busy: bool,
     pub updating: bool,
     pub filter: String,
+    /// Id of the newest list request; older answers are ignored.
+    pub request_id: u64,
 }
 
 /// Per-instance runtime state (not persisted).
@@ -156,8 +158,11 @@ impl Waker for CtxWaker {
 }
 
 pub struct App {
-    /// Kept alive for the lifetime of the app; background work runs here.
-    _runtime: tokio::runtime::Runtime,
+    /// Background work runs here; shut down without waiting on exit.
+    runtime: Option<tokio::runtime::Runtime>,
+    /// `launcher.json` could not be loaded: do not overwrite it on exit
+    /// unless the user changed something.
+    keep_config_file: bool,
     cmd_tx: UnboundedSender<Command>,
     ev_rx: Receiver<Event>,
     pub paths: Paths,
@@ -194,6 +199,7 @@ impl App {
         let events = EventSink::new(ev_tx, Arc::new(CtxWaker(cc.egui_ctx.clone())));
 
         let mut toasts = Toasts::default();
+        let keep_config_file = startup_error.is_some();
         if let Some(err) = startup_error {
             toasts.error(err);
         }
@@ -207,7 +213,8 @@ impl App {
         }
 
         let mut app = Self {
-            _runtime: runtime,
+            runtime: Some(runtime),
+            keep_config_file,
             cmd_tx,
             ev_rx,
             paths,
@@ -269,6 +276,7 @@ impl App {
     }
 
     pub fn save_config(&mut self) {
+        self.keep_config_file = false;
         let config = Box::new(self.config.clone());
         self.send(Command::SaveConfig(config));
     }
@@ -402,7 +410,12 @@ impl App {
         };
         let mods = &mut self.state(id).mods;
         mods.list = LoadState::Loading;
-        self.send(Command::LoadMods { instance });
+        mods.request_id += 1;
+        let request_id = mods.request_id;
+        self.send(Command::LoadMods {
+            instance,
+            request_id,
+        });
     }
 
     pub fn installed_project_ids(&self, id: &str) -> HashSet<String> {
@@ -539,9 +552,13 @@ impl App {
         match event {
             Event::ModsLoaded {
                 instance_id,
+                request_id,
                 result,
             } => {
                 let mods = &mut self.state(&instance_id).mods;
+                if mods.request_id != request_id {
+                    return;
+                }
                 match result {
                     Ok((list, warning)) => {
                         mods.list = LoadState::Ready(list);
@@ -671,6 +688,14 @@ impl App {
                 self.toasts.error(format!("{context}: {message}"));
             }
             Event::ManifestLoaded(result) => self.manifest = result.into(),
+            Event::InstanceCreated(result) => match result {
+                Ok(instance) => {
+                    self.toasts
+                        .success(format!("Сборка «{}» создана", instance.name));
+                    self.add_instance(instance);
+                }
+                Err(e) => self.toasts.error(format!("Не удалось создать сборку: {e}")),
+            },
             Event::LoaderVersionsLoaded {
                 loader,
                 mc_version,
@@ -685,8 +710,10 @@ impl App {
                 done,
                 total,
             } => {
+                // Only while preparing: a late event must not revive a
+                // launch that already failed or finished.
                 let state = self.state(&instance_id);
-                if state.status != RunStatus::Running {
+                if matches!(state.status, RunStatus::Preparing { .. }) {
                     state.status = RunStatus::Preparing { stage, done, total };
                 }
             }
@@ -781,8 +808,15 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Commands still queued may never run; persist the final state directly.
-        if let Err(e) = self.config.save(&self.paths.config_file()) {
+        if !self.keep_config_file
+            && let Err(e) = self.config.save(&self.paths.config_file())
+        {
             tracing::error!("failed to save config on exit: {e}");
+        }
+        // Do not hang the closing window on long blocking tasks (update
+        // download, JRE extraction); running games are separate processes.
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
         }
     }
 }

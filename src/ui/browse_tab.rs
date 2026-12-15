@@ -162,10 +162,10 @@ enum CardState {
 /// Returns `true` when "Установить" was clicked.
 fn card(ui: &mut Ui, hit: &SearchHit, state: CardState, width: f32) -> bool {
     let mut clicked = false;
-    let inner = width - 2.0 * f32::from(theme::CARD_MARGIN) - 2.0;
+    let inner = width - 2.0 * (f32::from(theme::CARD_MARGIN) + theme::STROKE);
     theme::card_frame().show(ui, |ui| {
         ui.set_width(inner);
-        ui.set_height(theme::CARD_HEIGHT - 2.0 * f32::from(theme::CARD_MARGIN) - 2.0);
+        ui.set_height(theme::CARD_HEIGHT - 2.0 * (f32::from(theme::CARD_MARGIN) + theme::STROKE));
         ui.horizontal_top(|ui| {
             widgets::mod_icon(ui, hit.icon_url.as_deref(), &hit.title, theme::ICON_LG);
             ui.vertical(|ui| {

@@ -26,6 +26,11 @@ pub enum Command {
     SaveConfig(Box<Config>),
     OpenPath(PathBuf),
     LoadManifest,
+    /// Reserves a folder for a new instance (its id may change) and reports back.
+    CreateInstance {
+        instance: Instance,
+        taken: Vec<String>,
+    },
     LoadLoaderVersions {
         loader: Loader,
         mc_version: String,
@@ -39,6 +44,7 @@ pub enum Command {
     },
     LoadMods {
         instance: Instance,
+        request_id: u64,
     },
     SearchMods {
         request_id: u64,
@@ -95,6 +101,7 @@ pub enum Event {
         message: String,
     },
     ManifestLoaded(Result<VersionManifest, String>),
+    InstanceCreated(Result<Instance, String>),
     LoaderVersionsLoaded {
         loader: Loader,
         mc_version: String,
@@ -123,6 +130,7 @@ pub enum Event {
     },
     ModsLoaded {
         instance_id: String,
+        request_id: u64,
         result: Result<(Vec<InstalledMod>, Option<String>), String>,
     },
     SearchResults {
@@ -260,11 +268,33 @@ async fn handle(cmd: Command, ctx: &Ctx) {
     match cmd {
         // Saved inline (not spawned) so writes keep their order.
         Command::SaveConfig(config) => {
+            // A small write done right here: it keeps saves in order and does
+            // not queue behind hash checks in the blocking pool.
             let path = ctx.paths.config_file();
-            let result = super::net::run_blocking(move || config.save(&path)).await;
+            let result = tokio::task::block_in_place(|| config.save(&path));
             if let Err(e) = result {
                 ctx.events.error("Сохранение настроек", &e);
             }
+        }
+        Command::CreateInstance {
+            mut instance,
+            taken,
+        } => {
+            let paths = ctx.paths.clone();
+            let events = ctx.events.clone();
+            tokio::spawn(async move {
+                let name = instance.name.clone();
+                let result = super::net::run_blocking(move || {
+                    super::instance::reserve_dir(&paths, &name, &taken)
+                })
+                .await
+                .map(|id| {
+                    instance.id = id;
+                    instance
+                })
+                .map_err(|e| e.to_string());
+                events.send(Event::InstanceCreated(result));
+            });
         }
         Command::LoadManifest => {
             let ctx = ctx.clone();
@@ -337,7 +367,10 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 }
             });
         }
-        Command::LoadMods { instance } => {
+        Command::LoadMods {
+            instance,
+            request_id,
+        } => {
             let ctx = ctx.clone();
             tokio::spawn(async move {
                 let result = manage::load(&ctx.net, &ctx.paths, &instance.id)
@@ -345,6 +378,7 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                     .map_err(|e| e.to_string());
                 ctx.events.send(Event::ModsLoaded {
                     instance_id: instance.id,
+                    request_id,
                     result,
                 });
             });

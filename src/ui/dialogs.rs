@@ -5,8 +5,8 @@ use eframe::egui::{self, Align, Layout, RichText, Ui};
 use super::{theme, widgets};
 use crate::app::App;
 use crate::core::account::{self, Account};
-use crate::core::config::{MAX_MEMORY_MB, MIN_MEMORY_MB, Settings};
-use crate::core::instance::{self, Instance, Loader};
+use crate::core::config::{MAX_MEMORY_MB, MEMORY_STEP_MB, MIN_MEMORY_MB, Settings};
+use crate::core::instance::{Instance, Loader};
 
 pub enum Dialog {
     NewInstance(NewInstanceForm),
@@ -152,7 +152,7 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
                 ui.add(
                     egui::TextEdit::singleline(&mut form.name)
                         .hint_text(form.version.clone().unwrap_or_else(|| "Моя сборка".into()))
-                        .desired_width(theme::DIALOG_WIDTH - 80.0)
+                        .desired_width(theme::FIELD_WIDTH)
                         .char_limit(48),
                 );
                 ui.end_row();
@@ -243,16 +243,17 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
             "" => version.clone(),
             n => n.to_string(),
         };
-        let existing: Vec<&str> = app.config.instances.iter().map(|i| i.id.as_str()).collect();
-        let id = instance::make_instance_id(&name, &existing);
-        let mut inst = Instance::new(id, name, version, form.loader);
+        // The folder id is picked in the background, where it can be reserved.
+        let taken = app.config.instances.iter().map(|i| i.id.clone()).collect();
+        let mut inst = Instance::new(String::new(), name, version, form.loader);
         inst.loader_version = form
             .loader_version
             .clone()
             .filter(|_| form.loader.supports_mods());
-        app.toasts
-            .success(format!("Сборка «{}» создана", inst.name));
-        app.add_instance(inst);
+        app.send(crate::core::tasks::Command::CreateInstance {
+            instance: inst,
+            taken,
+        });
         return Outcome::Close;
     }
     Outcome::Keep
@@ -276,8 +277,8 @@ fn loader_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
             let selected = form.loader_version.clone().unwrap_or_default();
             egui::ComboBox::from_id_salt("loader_version")
                 .selected_text(&selected)
-                .width(theme::DIALOG_WIDTH - 80.0)
-                .height(theme::BUTTON_HEIGHT * 10.0)
+                .width(theme::FIELD_WIDTH)
+                .height(theme::COMBO_LIST_HEIGHT)
                 .show_ui(ui, |ui| {
                     for v in &versions {
                         let label = if v.stable {
@@ -318,8 +319,8 @@ fn version_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
             let selected = form.version.clone().unwrap_or_default();
             egui::ComboBox::from_id_salt("mc_version")
                 .selected_text(&selected)
-                .width(theme::DIALOG_WIDTH - 80.0)
-                .height(theme::BUTTON_HEIGHT * 12.0)
+                .width(theme::FIELD_WIDTH)
+                .height(theme::COMBO_LIST_HEIGHT)
                 .show_ui(ui, |ui| {
                     for v in manifest
                         .versions
@@ -366,7 +367,7 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
             ui.label("Память (RAM)");
             ui.add(
                 egui::Slider::new(&mut s.memory_mb, MIN_MEMORY_MB..=MAX_MEMORY_MB)
-                    .step_by(512.0)
+                    .step_by(f64::from(MEMORY_STEP_MB))
                     .suffix(" МБ"),
             );
             ui.end_row();
@@ -386,7 +387,7 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
                         ui.add(
                             egui::TextEdit::singleline(path)
                                 .hint_text("путь к javaw.exe / java")
-                                .desired_width(theme::DIALOG_WIDTH - 140.0),
+                                .desired_width(theme::FIELD_WIDTH_WITH_BUTTON),
                         );
                         browse = widgets::button(ui, "Обзор…").clicked();
                     });
@@ -401,7 +402,7 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
             ui.add(
                 egui::TextEdit::singleline(&mut s.jvm_args)
                     .hint_text("для всех сборок")
-                    .desired_width(theme::DIALOG_WIDTH - 40.0),
+                    .desired_width(theme::FIELD_WIDTH_WIDE),
             );
             ui.end_row();
 
@@ -533,7 +534,7 @@ fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outco
             egui::TextEdit::singleline(&mut form.nickname)
                 .hint_text("Новый ник")
                 .char_limit(16)
-                .desired_width(theme::DIALOG_WIDTH - 140.0),
+                .desired_width(theme::FIELD_WIDTH_WITH_BUTTON),
         );
         if r.changed() {
             form.error = None;
