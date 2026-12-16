@@ -50,6 +50,10 @@ pub enum Command {
         name: String,
         taken: Vec<String>,
     },
+    /// Checks mod dependencies of an instance (after installing mods).
+    CheckModDeps {
+        instance: Instance,
+    },
     ListVersions,
     DeleteVersion(String),
     LoadMods {
@@ -120,6 +124,12 @@ pub enum Event {
     },
     ManifestLoaded(Result<VersionManifest, String>),
     VersionsListed(Result<Vec<StoredVersion>, String>),
+    /// Installed mods do not fit together (before a launch or after an install).
+    ModProblems {
+        instance_id: String,
+        problems: Vec<crate::core::mods::deps::Problem>,
+        from_launch: bool,
+    },
     InstanceDirRenamed {
         old_id: String,
         result: Result<String, String>,
@@ -372,6 +382,13 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                         instance_id,
                         code: None,
                     }),
+                    Err(LauncherError::ModProblems(problems)) => {
+                        ctx.events.send(Event::ModProblems {
+                            instance_id,
+                            problems,
+                            from_launch: true,
+                        })
+                    }
                     Err(e) => ctx.events.send(Event::LaunchFailed {
                         instance_id,
                         message: e.to_string(),
@@ -404,6 +421,41 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                         .map_err(|e| e.to_string());
                 ctx.events
                     .send(Event::InstanceDirRenamed { old_id, result });
+            });
+        }
+        Command::CheckModDeps { instance } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                if !matches!(instance.loader, Loader::Fabric | Loader::Quilt) {
+                    return;
+                }
+                let mods_dir = ctx.paths.instance_dir(&instance.id).join("mods");
+                let env = crate::core::mods::deps::Environment {
+                    minecraft: instance.mc_version.clone(),
+                    loader: instance.loader_version.clone().map(|v| {
+                        let id = if instance.loader == Loader::Quilt {
+                            "quilt_loader"
+                        } else {
+                            "fabricloader"
+                        };
+                        (id.to_string(), v)
+                    }),
+                    quilt: instance.loader == Loader::Quilt,
+                };
+                let result = run_blocking(move || {
+                    let mods = crate::core::mods::deps::scan(&mods_dir)?;
+                    Ok(crate::core::mods::deps::check(&mods, &env))
+                })
+                .await;
+                if let Ok(problems) = result
+                    && !problems.is_empty()
+                {
+                    ctx.events.send(Event::ModProblems {
+                        instance_id: instance.id,
+                        problems,
+                        from_launch: false,
+                    });
+                }
             });
         }
         Command::ListVersions => {

@@ -18,6 +18,12 @@ pub enum Dialog {
         id: String,
         name: String,
     },
+    /// Mods that do not fit together; `from_launch` offers "launch anyway".
+    ModProblems {
+        instance_id: String,
+        problems: Vec<crate::core::mods::deps::Problem>,
+        from_launch: bool,
+    },
     ConfirmDeleteMod {
         instance_id: String,
         path: std::path::PathBuf,
@@ -120,6 +126,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             ),
             theme::DIALOG_WIDE,
         ),
+        Dialog::ModProblems { .. } => (
+            crate::core::i18n::t("Проблемы с модами", "Mod problems"),
+            theme::DIALOG_WIDE,
+        ),
         Dialog::ConfirmDelete { .. } => (
             crate::core::i18n::t("Удаление сборки", "Deleting an instance"),
             theme::DIALOG_WIDTH,
@@ -145,6 +155,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::Settings(settings) => settings_dialog(app, ui, settings),
                 Dialog::Accounts(form) => accounts_dialog(app, ui, form),
                 Dialog::Versions(settings) => versions_dialog(app, ui, settings),
+                Dialog::ModProblems {
+                    instance_id,
+                    problems,
+                    from_launch,
+                } => mod_problems(app, ui, instance_id, problems, *from_launch),
                 Dialog::ConfirmDelete { id, name } => confirm_delete(app, ui, id, name),
                 Dialog::ConfirmDeleteMod {
                     instance_id,
@@ -817,6 +832,94 @@ fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outco
         close = widgets::button(ui, "Готово").clicked();
     });
     if close { Outcome::Close } else { Outcome::Keep }
+}
+
+fn mod_problems(
+    app: &mut App,
+    ui: &mut Ui,
+    instance_id: &str,
+    problems: &mut Vec<crate::core::mods::deps::Problem>,
+    from_launch: bool,
+) -> Outcome {
+    ui.label(
+        RichText::new(if from_launch {
+            crate::core::i18n::t(
+                "Игра не запущена: установленные моды не подходят друг к другу.",
+                "The game was not started: the installed mods do not fit together.",
+            )
+        } else {
+            crate::core::i18n::t(
+                "Установленные моды не подходят друг к другу:",
+                "The installed mods do not fit together:",
+            )
+        })
+        .color(theme::TEXT_DIM),
+    );
+    ui.add_space(theme::SPACE_SM);
+    let mut disable = None;
+    egui::ScrollArea::vertical()
+        .max_height(theme::COMBO_LIST_HEIGHT)
+        .show(ui, |ui| {
+            for (i, problem) in problems.iter().enumerate() {
+                theme::card_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(problem.describe()).color(theme::TEXT))
+                                .wrap(),
+                        );
+                        widgets::right_row(ui, |ui| {
+                            let label =
+                                crate::tr!("Выключить «{}»", "Disable \"{}\"", problem.mod_name());
+                            if widgets::button(ui, &label).clicked() {
+                                disable = Some(i);
+                            }
+                        });
+                    });
+                });
+                ui.add_space(theme::SPACE_XS);
+            }
+        });
+    if let Some(i) = disable {
+        let file = problems[i].file_name().to_string();
+        let path = app.paths.instance_dir(instance_id).join("mods").join(&file);
+        app.set_mod_enabled(instance_id, path, false);
+        // Every problem reported by that jar goes away with it.
+        problems.retain(|p| p.file_name() != file);
+        if problems.is_empty() {
+            return Outcome::Close;
+        }
+    }
+    ui.add_space(theme::SPACE);
+    let mut outcome = Outcome::Keep;
+    widgets::right_row(ui, |ui| {
+        if from_launch
+            && widgets::primary_button(
+                ui,
+                crate::core::i18n::t("Запустить всё равно", "Launch anyway"),
+                true,
+            )
+            .clicked()
+        {
+            app.launch_with(instance_id, true);
+            outcome = Outcome::Close;
+        }
+        if widgets::button(
+            ui,
+            crate::core::i18n::t("Проверить обновления", "Check for updates"),
+        )
+        .clicked()
+        {
+            app.select_instance(instance_id);
+            app.tab = crate::app::Tab::Mods;
+            app.check_updates(instance_id);
+            outcome = Outcome::Close;
+        }
+        if widgets::button(ui, crate::core::i18n::t("Закрыть", "Close")).clicked() {
+            outcome = Outcome::Close;
+        }
+    });
+    outcome
 }
 
 fn confirm_delete(app: &mut App, ui: &mut Ui, id: &str, name: &str) -> Outcome {

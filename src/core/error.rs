@@ -29,6 +29,8 @@ pub enum LauncherError {
     Archive(String),
     JavaNotFound(String),
     Cancelled,
+    /// Installed mods do not fit together; the launch was stopped.
+    ModProblems(Vec<crate::core::mods::deps::Problem>),
     Other(String),
 }
 
@@ -71,6 +73,11 @@ impl std::fmt::Display for LauncherError {
             Self::Archive(e) => crate::tr!("Ошибка архива: {e}", "Archive error: {e}"),
             Self::JavaNotFound(e) => crate::tr!("Java не найдена: {e}", "Java not found: {e}"),
             Self::Cancelled => crate::tr!("Операция отменена", "Operation cancelled"),
+            Self::ModProblems(problems) => problems
+                .iter()
+                .map(|p| p.describe())
+                .collect::<Vec<_>>()
+                .join("\n"),
         };
         f.write_str(&text)
     }

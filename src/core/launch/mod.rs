@@ -13,7 +13,8 @@ use crate::core::account::Account;
 use crate::core::config::Settings;
 use crate::core::error::{IoContext, LauncherError, Result};
 use crate::core::install::{assets, client, forge, java, libraries};
-use crate::core::instance::Instance;
+use crate::core::instance::{Instance, Loader};
+use crate::core::mods::deps;
 use crate::core::net::{self, Net};
 use crate::core::paths::Paths;
 use crate::core::version::loader;
@@ -28,6 +29,8 @@ pub struct LaunchRequest {
     pub instance: Instance,
     pub account: Account,
     pub settings: Settings,
+    /// Start even if installed mods report dependency problems.
+    pub skip_mod_check: bool,
 }
 
 /// Progress/output callbacks for a launch.
@@ -115,6 +118,7 @@ async fn prepare(
         instance,
         account,
         settings,
+        skip_mod_check,
     } = req;
     let env = Env::current();
     let game_dir = paths.instance_dir(&instance.id);
@@ -182,6 +186,23 @@ async fn prepare(
     };
     let logging_arg = client::logging_argument(net, paths, &vanilla).await?;
 
+    if !skip_mod_check && matches!(instance.loader, Loader::Fabric | Loader::Quilt) {
+        reporter.stage(
+            crate::core::i18n::t("Проверка модов", "Checking mods"),
+            0,
+            1,
+        );
+        let mods_dir = game_dir.join("mods");
+        let env = mod_environment(&instance, &version);
+        let problems = net::run_blocking(move || {
+            let mods = deps::scan(&mods_dir)?;
+            Ok(deps::check(&mods, &env))
+        })
+        .await?;
+        if !problems.is_empty() {
+            return Err(LauncherError::ModProblems(problems));
+        }
+    }
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) && !has_arm64_natives(&version) {
         return Err(LauncherError::Unsupported(crate::tr!(
             "На Mac с Apple Silicon пока запускаются только версии Minecraft 1.19 и новее (у {} нет библиотек для arm64)",
@@ -364,6 +385,29 @@ fn variables(
     ])
 }
 
+/// What mods can depend on besides other mods: the game and the loader
+/// (its version read from the resolved profile's libraries).
+pub fn mod_environment(instance: &Instance, version: &VersionJson) -> deps::Environment {
+    let quilt = instance.loader == Loader::Quilt;
+    let (prefix, id) = if quilt {
+        ("org.quiltmc:quilt-loader:", "quilt_loader")
+    } else {
+        ("net.fabricmc:fabric-loader:", "fabricloader")
+    };
+    let loader = version
+        .libraries
+        .iter()
+        .find_map(|l| l.name.strip_prefix(prefix))
+        .map(|v| v.to_string())
+        .or_else(|| instance.loader_version.clone())
+        .map(|v| (id.to_string(), v));
+    deps::Environment {
+        minecraft: instance.mc_version.clone(),
+        loader,
+        quilt,
+    }
+}
+
 /// Whether the version ships native libraries for Apple Silicon (1.19+).
 fn has_arm64_natives(version: &VersionJson) -> bool {
     version
@@ -490,6 +534,7 @@ mod smoke {
             instance,
             account: Account::offline("Steve").unwrap(),
             settings,
+            skip_mod_check: true,
         };
         let code = launch(&net, &paths, req, reporter.clone(), kill_rx).await;
         println!("exit: {code:?}");

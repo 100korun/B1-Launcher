@@ -454,6 +454,11 @@ impl App {
     }
 
     pub fn launch(&mut self, id: &str) {
+        self.launch_with(id, false);
+    }
+
+    /// `skip_mod_check`: start even if mods report dependency problems.
+    pub fn launch_with(&mut self, id: &str, skip_mod_check: bool) {
         let Some(instance) = self.config.instance(id).cloned() else {
             return;
         };
@@ -495,6 +500,7 @@ impl App {
             instance,
             account,
             settings,
+            skip_mod_check,
         })));
     }
 
@@ -709,6 +715,9 @@ impl App {
                     )),
                 }
                 self.after_mods_changed(&instance_id);
+                if let Some(instance) = self.config.instance(&instance_id).cloned() {
+                    self.send(Command::CheckModDeps { instance });
+                }
             }
             Event::ModsChanged { instance_id } => {
                 self.state(&instance_id).mods.busy = false;
@@ -947,6 +956,31 @@ impl App {
                     }
                 }
                 self.restore_window(ctx);
+            }
+            Event::ModProblems {
+                instance_id,
+                problems,
+                from_launch,
+            } => {
+                if from_launch {
+                    let state = self.state(&instance_id);
+                    state.status = RunStatus::Idle;
+                    state.push_log(
+                        crate::core::i18n::t(
+                            "[B1 Launcher] Запуск остановлен: моды несовместимы",
+                            "[B1 Launcher] Launch stopped: mods are incompatible",
+                        )
+                        .to_string(),
+                    );
+                    self.restore_window(ctx);
+                }
+                if self.dialog.is_none() {
+                    self.dialog = Some(Dialog::ModProblems {
+                        instance_id,
+                        problems,
+                        from_launch,
+                    });
+                }
             }
             Event::LaunchFailed {
                 instance_id,
