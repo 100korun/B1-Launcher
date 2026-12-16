@@ -158,12 +158,8 @@ fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
         )
     };
     ui.horizontal(|ui| {
-        let filter = &mut app.state(id).mods.filter;
-        ui.add(
-            egui::TextEdit::singleline(filter)
-                .hint_text(crate::core::i18n::t("Фильтр по названию", "Filter by name"))
-                .desired_width(theme::FILTER_WIDTH),
-        );
+        // Buttons first, from the right; the filter takes what is left, so
+        // the buttons never cover it.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if widgets::button(ui, crate::core::i18n::t("Открыть папку", "Open folder")).clicked()
             {
@@ -218,6 +214,15 @@ fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
             {
                 app.check_updates(id);
             }
+            let room = (ui.available_width() - theme::SPACE).max(theme::FILTER_MIN_WIDTH);
+            let width = room.min(theme::FILTER_WIDTH);
+            ui.add_space(room - width);
+            let filter = &mut app.state(id).mods.filter;
+            ui.add(
+                egui::TextEdit::singleline(filter)
+                    .hint_text(crate::core::i18n::t("Фильтр по названию", "Filter by name"))
+                    .desired_width(width),
+            );
         });
     });
 }

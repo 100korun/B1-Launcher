@@ -38,25 +38,7 @@ pub fn crash(
         )
         .into(),
     };
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(intro).color(theme::TEXT_DIM));
-        widgets::right_row(ui, |ui| {
-            if widgets::button(
-                ui,
-                crate::core::i18n::t("Скопировать для отправки", "Copy to send"),
-            )
-            .on_hover_text(crate::core::i18n::t(
-                "Причина, подозреваемые моды и начало отчёта об ошибке — чтобы вставить в чат",
-                "The cause, suspected mods and the start of the crash report, to paste into a chat",
-            ))
-            .clicked()
-            {
-                ui.ctx().copy_text(report_text(&diagnosis));
-                app.toasts
-                    .success(crate::core::i18n::t("Скопировано", "Copied"));
-            }
-        });
-    });
+    ui.add(egui::Label::new(RichText::new(intro).color(theme::TEXT_DIM)).wrap());
     ui.add_space(theme::SPACE_SM);
 
     let mut close = false;
@@ -192,7 +174,9 @@ pub fn crash(
             app.tab = Tab::Settings;
             close = true;
         }
+        // Mod updates do not fix memory or Java; keeps the row short too.
         if supports_mods
+            && !needs_settings
             && widgets::button(
                 ui,
                 crate::core::i18n::t("Проверить обновления", "Check for updates"),
@@ -203,6 +187,17 @@ pub fn crash(
             app.tab = Tab::Mods;
             app.check_updates(instance_id);
             close = true;
+        }
+        if widgets::button(ui, crate::core::i18n::t("Скопировать", "Copy"))
+            .on_hover_text(crate::core::i18n::t(
+                "Скопировать причину, подозреваемые моды и начало отчёта об ошибке, чтобы вставить в чат",
+                "Copy the cause, suspected mods and the start of the crash report to paste into a chat",
+            ))
+            .clicked()
+        {
+            ui.ctx().copy_text(report_text(&diagnosis));
+            app.toasts
+                .success(crate::core::i18n::t("Скопировано", "Copied"));
         }
     });
     close

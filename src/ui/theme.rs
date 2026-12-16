@@ -139,6 +139,8 @@ pub const FIELD_WIDTH_WIDE: f32 = DIALOG_WIDTH - 40.0;
 pub const FIELD_WIDTH_WITH_BUTTON: f32 = DIALOG_WIDTH - 140.0;
 pub const NAME_FIELD_WIDTH: f32 = DIALOG_WIDTH - 120.0;
 pub const FILTER_WIDTH: f32 = DIALOG_WIDTH / 2.0;
+/// The filter shrinks down to this when toolbar buttons need the room.
+pub const FILTER_MIN_WIDTH: f32 = 90.0;
 /// Height of opened combo box lists.
 pub const COMBO_LIST_HEIGHT: f32 = BUTTON_HEIGHT * 10.0;
 /// Scrollable part of the crash dialog.
