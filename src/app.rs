@@ -194,6 +194,8 @@ pub struct App {
     pub importing: Option<(String, u64, u64)>,
     /// Instances being exported.
     pub exporting: HashSet<String>,
+    /// Instance being renamed inline in the sidebar: (id, edited name).
+    pub renaming: Option<(String, String)>,
     pub launcher_update: LauncherUpdate,
     /// Window was minimized because a game started.
     hidden_for_game: bool,
@@ -243,6 +245,7 @@ impl App {
             browse: BrowseState::default(),
             importing: None,
             exporting: HashSet::new(),
+            renaming: None,
             launcher_update: LauncherUpdate::Unknown,
             hidden_for_game: false,
         };
@@ -352,6 +355,13 @@ impl App {
         self.config.instances.push(instance);
         self.config.selected_instance = Some(id);
         self.save_config();
+    }
+
+    pub fn rename_instance(&mut self, id: &str, name: &str) {
+        if let Some(inst) = self.config.instance_mut(id) {
+            inst.name = Instance::clean_name(name, id);
+            self.save_config();
+        }
     }
 
     pub fn delete_instance(&mut self, id: &str) {

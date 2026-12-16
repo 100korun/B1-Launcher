@@ -62,6 +62,16 @@ pub struct Instance {
 }
 
 impl Instance {
+    /// Trims a user-entered name; an empty name falls back to the instance id.
+    pub fn clean_name(name: &str, id: &str) -> String {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            id.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
     pub fn new(id: String, name: String, mc_version: String, loader: Loader) -> Self {
         Self {
             id,

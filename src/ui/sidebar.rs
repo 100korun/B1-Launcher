@@ -92,6 +92,9 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
     }
     let selected = app.config.selected_instance.clone();
     let mut clicked = None;
+    let mut start_rename = None;
+    let mut finish_rename = None;
+    let mut renaming = app.renaming.take();
     for inst in &app.config.instances {
         let is_selected = selected.as_deref() == Some(inst.id.as_str());
         let status = app.states.get(&inst.id).map(|s| &s.status);
@@ -113,8 +116,33 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    let name = RichText::new(&inst.name).color(theme::TEXT).strong();
-                    ui.add(egui::Label::new(name).truncate().selectable(false));
+                    match renaming.as_mut() {
+                        Some((rid, buf)) if *rid == inst.id => {
+                            let r = ui.add(
+                                egui::TextEdit::singleline(buf)
+                                    .desired_width(ui.available_width())
+                                    .char_limit(48),
+                            );
+                            if !r.has_focus() && !r.lost_focus() {
+                                r.request_focus();
+                            }
+                            let (enter, esc) = ui.input(|i| {
+                                (
+                                    i.key_pressed(egui::Key::Enter),
+                                    i.key_pressed(egui::Key::Escape),
+                                )
+                            });
+                            if esc {
+                                finish_rename = Some(None);
+                            } else if enter || r.lost_focus() {
+                                finish_rename = Some(Some(buf.clone()));
+                            }
+                        }
+                        _ => {
+                            let name = RichText::new(&inst.name).color(theme::TEXT).strong();
+                            ui.add(egui::Label::new(name).truncate().selectable(false));
+                        }
+                    }
                     if running || preparing {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let color = if running {
@@ -153,10 +181,30 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
                 .rect_filled(bar, CornerRadius::same(theme::RADIUS_SM), theme::ACCENT);
         }
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        if response.clicked() {
+        if response.double_clicked() {
+            start_rename = Some((inst.id.clone(), inst.name.clone()));
+        } else if response.clicked() {
             clicked = Some(inst.id.clone());
         }
+        response.context_menu(|ui| {
+            if ui.button("Переименовать").clicked() {
+                start_rename = Some((inst.id.clone(), inst.name.clone()));
+                ui.close();
+            }
+        });
         ui.add_space(theme::SPACE_XS / 2.0);
+    }
+    match finish_rename {
+        Some(Some(name)) => {
+            if let Some((id, _)) = &renaming {
+                app.rename_instance(id, &name);
+            }
+        }
+        Some(None) => {}
+        None => app.renaming = renaming,
+    }
+    if let Some(r) = start_rename {
+        app.renaming = Some(r);
     }
     if let Some(id) = clicked {
         app.select_instance(&id);

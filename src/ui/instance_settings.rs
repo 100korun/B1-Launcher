@@ -6,6 +6,7 @@ use super::dialogs::Dialog;
 use super::{theme, widgets};
 use crate::app::App;
 use crate::core::config::{MAX_MEMORY_MB, MEMORY_STEP_MB, MIN_MEMORY_MB};
+use crate::core::instance::Instance;
 use crate::core::tasks::Command;
 
 pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
@@ -35,12 +36,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                                 .char_limit(48),
                         );
                         if r.lost_focus() {
-                            let trimmed = instance.name.trim().to_string();
-                            instance.name = if trimmed.is_empty() {
-                                instance.id.clone()
-                            } else {
-                                trimmed
-                            };
+                            instance.name = Instance::clean_name(&instance.name, &instance.id);
                             save = true;
                         }
                         ui.end_row();
