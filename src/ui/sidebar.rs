@@ -133,14 +133,17 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
         let top = rect.center().y - (name_h + sub_h) / 2.0;
         let text_width = rect.width() - pad_x * 2.0 - theme::SPACE;
         if let Some((_, buf)) = renaming.as_mut().filter(|_| is_renaming) {
-            let edit_rect = egui::Rect::from_min_size(
-                egui::pos2(rect.left() + pad_x - 4.0, top - 3.0),
-                egui::vec2(rect.width() - pad_x * 2.0 + 8.0, name_h + 4.0),
+            // The field takes the whole row (the subtitle is hidden meanwhile).
+            let edit_rect = egui::Rect::from_center_size(
+                rect.center(),
+                egui::vec2(rect.width() - theme::SPACE, theme::BUTTON_HEIGHT),
             );
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect));
             let r = child.add(
                 egui::TextEdit::singleline(buf)
                     .desired_width(edit_rect.width())
+                    .align(egui::Align2::LEFT_CENTER)
+                    .min_size(edit_rect.size())
                     .char_limit(48),
             );
             if !r.has_focus() && !r.lost_focus() {
@@ -168,18 +171,20 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
             ui.painter()
                 .galley(egui::pos2(rect.left() + pad_x, top), name, theme::TEXT);
         }
-        let sub = widgets::elided_galley(
-            ui,
-            &subtitle,
-            theme::body(theme::FONT_SMALL),
-            theme::TEXT_DIM,
-            text_width,
-        );
-        ui.painter().galley(
-            egui::pos2(rect.left() + pad_x, top + name_h + 1.0),
-            sub,
-            theme::TEXT_DIM,
-        );
+        if !is_renaming {
+            let sub = widgets::elided_galley(
+                ui,
+                &subtitle,
+                theme::body(theme::FONT_SMALL),
+                theme::TEXT_DIM,
+                text_width,
+            );
+            ui.painter().galley(
+                egui::pos2(rect.left() + pad_x, top + name_h + 1.0),
+                sub,
+                theme::TEXT_DIM,
+            );
+        }
         if running || preparing {
             let color = if running {
                 theme::ACCENT
