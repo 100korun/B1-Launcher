@@ -8,6 +8,7 @@ use eframe::egui;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::core::config::Config;
+use crate::core::crash::Diagnosis;
 use crate::core::install::versions::StoredVersion;
 use crate::core::instance::{Instance, Loader};
 use crate::core::launch::LaunchRequest;
@@ -16,6 +17,7 @@ use crate::core::mods::modrinth::{SearchResponse, SortIndex};
 use crate::core::mods::updates::ModUpdate;
 use crate::core::net::Net;
 use crate::core::paths::Paths;
+use crate::core::snapshot::SnapshotInfo;
 use crate::core::tasks::{self, Command, Event, EventSink, Waker};
 use crate::core::version::loader::LoaderVersion;
 use crate::core::version::manifest::VersionManifest;
@@ -95,6 +97,15 @@ pub struct InstanceState {
     pub stage_clock: Option<(String, f64, u64)>,
     /// Download speed of the current stage, MB/s.
     pub speed: Option<f64>,
+    /// Unix time of the last launch (to tell fresh crash reports apart).
+    pub launched_at: u64,
+    /// Why the last run crashed, once analysed.
+    pub crash: Option<Diagnosis>,
+    pub diagnosing: bool,
+    /// Snapshots of `mods/` and `config/`, loaded on demand.
+    pub snapshots: LoadState<Vec<SnapshotInfo>>,
+    /// A snapshot is being restored.
+    pub restoring: bool,
 }
 
 impl Default for InstanceState {
@@ -107,6 +118,11 @@ impl Default for InstanceState {
             kill_requested: false,
             stage_clock: None,
             speed: None,
+            launched_at: 0,
+            crash: None,
+            diagnosing: false,
+            snapshots: LoadState::Idle,
+            restoring: false,
         }
     }
 }
@@ -139,7 +155,7 @@ impl InstanceState {
 
     /// Mods are being installed, updated, renamed or removed.
     pub fn mods_busy(&self) -> bool {
-        self.mods.busy || self.mods.updating || !self.mods.installing.is_empty()
+        self.mods.busy || self.mods.updating || self.restoring || !self.mods.installing.is_empty()
     }
 }
 
@@ -491,6 +507,9 @@ impl App {
             state.last_error = None;
             state.kill_requested = false;
             state.logs.clear();
+            state.launched_at = crate::core::instance::now_unix();
+            state.crash = None;
+            state.diagnosing = false;
         }
         if let Some(inst) = self.config.instance_mut(id) {
             inst.last_played = Some(crate::core::instance::now_unix());
@@ -544,11 +563,11 @@ impl App {
             .unwrap_or_default()
     }
 
-    pub fn install_mod(&mut self, id: &str, project_id: &str) {
+    pub fn install_mod(&mut self, id: &str, project_id: &str, title: &str) {
         let Some(instance) = self.config.instance(id).cloned() else {
             return;
         };
-        if self.state(id).is_busy() {
+        if self.state(id).is_busy() || self.state(id).restoring {
             self.toasts.error(crate::core::i18n::t(
                 "Закройте игру, чтобы устанавливать моды",
                 "Close the game to install mods",
@@ -567,6 +586,7 @@ impl App {
         self.send(Command::InstallMod {
             instance,
             project_id: project_id.to_string(),
+            title: title.to_string(),
             installed,
         });
     }
@@ -611,6 +631,42 @@ impl App {
         }
         self.state(id).mods.updating = true;
         self.send(Command::ApplyUpdates { instance, updates });
+    }
+
+    pub fn load_snapshots(&mut self, id: &str) {
+        let state = self.state(id);
+        if state.snapshots.is_loading() {
+            return;
+        }
+        state.snapshots = LoadState::Loading;
+        self.send(Command::ListSnapshots {
+            instance_id: id.to_string(),
+        });
+    }
+
+    /// Puts mods and configs back as they were in a snapshot.
+    pub fn restore_snapshot(&mut self, id: &str, snapshot_id: &str) {
+        let state = self.state(id);
+        if state.is_busy() {
+            self.toasts.error(crate::core::i18n::t(
+                "Закройте игру, чтобы вернуть сборку",
+                "Close the game to roll the instance back",
+            ));
+            return;
+        }
+        if state.mods_busy() {
+            self.toasts.error(crate::core::i18n::t(
+                "Дождитесь окончания установки или обновления модов",
+                "Wait until mods finish installing or updating",
+            ));
+            return;
+        }
+        state.restoring = true;
+        state.snapshots = LoadState::Loading;
+        self.send(Command::RestoreSnapshot {
+            instance_id: id.to_string(),
+            snapshot_id: snapshot_id.to_string(),
+        });
     }
 
     /// Sends a catalog search if the parameters changed.
@@ -810,6 +866,49 @@ impl App {
                 blur,
                 result,
             } => crate::ui::background::on_rendered(self, ctx, background, blur, result),
+            Event::CrashDiagnosed {
+                instance_id,
+                diagnosis,
+            } => {
+                let state = self.state(&instance_id);
+                state.diagnosing = false;
+                // A new launch started meanwhile: the result is stale.
+                if state.is_busy() {
+                    return;
+                }
+                state.crash = Some(diagnosis);
+                self.load_snapshots(&instance_id);
+                let selected =
+                    self.config.selected_instance.as_deref() == Some(instance_id.as_str());
+                if selected && self.dialog.is_none() {
+                    self.dialog = Some(Dialog::crash(instance_id));
+                }
+            }
+            Event::SnapshotsListed {
+                instance_id,
+                result,
+            } => {
+                let state = self.state(&instance_id);
+                if !state.restoring {
+                    state.snapshots = result.into();
+                }
+            }
+            Event::SnapshotRestored {
+                instance_id,
+                result,
+            } => {
+                self.state(&instance_id).restoring = false;
+                match result {
+                    Ok(()) => self.toasts.success(crate::core::i18n::t(
+                        "Сборка возвращена к снимку. Откат тоже можно отменить в «Истории».",
+                        "The instance was rolled back. The rollback can be undone in \"History\" too.",
+                    )),
+                    Err(e) => self
+                        .toasts
+                        .error(crate::tr!("Откат не удался: {e}", "Rollback failed: {e}")),
+                }
+                self.after_mods_changed(&instance_id);
+            }
             Event::JavaPicked(path) => {
                 if let Some(Dialog::Settings(settings)) = self.dialog.as_mut() {
                     settings.java_path = Some(path.to_string_lossy().into_owned());
@@ -946,13 +1045,25 @@ impl App {
                     ),
                 };
                 state.push_log(message);
-                if let Some(code) = code.filter(|c| *c != 0 && !killed) {
+                let crashed = code.filter(|c| *c != 0 && !killed && !was_preparing);
+                if let Some(code) = crashed {
                     state.last_error = Some(crate::tr!(
-                        "Игра завершилась с ошибкой (код {code}). Подробности во вкладке «Логи».",
-                        "The game exited with an error (code {code}). See the \"Logs\" tab for details."
+                        "Игра завершилась с ошибкой (код {code}).",
+                        "The game exited with an error (code {code})."
                     ));
+                    state.diagnosing = true;
+                    let log: Vec<String> = state.logs.iter().cloned().collect();
+                    let launched_at = state.launched_at;
                     if selected {
                         self.tab = Tab::Logs;
+                    }
+                    if let Some(instance) = self.config.instance(&instance_id).cloned() {
+                        self.send(Command::DiagnoseCrash {
+                            instance,
+                            log,
+                            exit_code: Some(code),
+                            launched_at,
+                        });
                     }
                 }
                 self.restore_window(ctx);

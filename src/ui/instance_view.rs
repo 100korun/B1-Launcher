@@ -148,6 +148,31 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     if let Some(err) = last_error {
         widgets::error_block(ui, &err, false);
+        let (diagnosing, has_crash) = {
+            let state = app.state(&id);
+            (state.diagnosing, state.crash.is_some())
+        };
+        if diagnosing {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(
+                    RichText::new(crate::core::i18n::t(
+                        "Разбираюсь, почему игра вылетела…",
+                        "Working out why the game crashed…",
+                    ))
+                    .color(theme::TEXT_DIM),
+                );
+            });
+        } else if has_crash
+            && widgets::primary_button(
+                ui,
+                crate::core::i18n::t("Почему вылетело?", "Why did it crash?"),
+                true,
+            )
+            .clicked()
+        {
+            app.dialog = Some(super::dialogs::Dialog::crash(id.clone()));
+        }
         ui.add_space(theme::SPACE_SM);
     }
 

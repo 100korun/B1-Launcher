@@ -156,6 +156,15 @@ pub fn scan(mods_dir: &Path) -> Result<Vec<ModMeta>> {
     Ok(out)
 }
 
+/// Metadata of one opened jar (nested jars included), `None` for jars
+/// without Fabric/Quilt metadata.
+pub fn read_meta(
+    zip: &mut zip::ZipArchive<impl Read + Seek>,
+    file_name: String,
+) -> Option<ModMeta> {
+    read_jar(zip, file_name, 0)
+}
+
 fn read_jar(
     zip: &mut zip::ZipArchive<impl Read + Seek>,
     file_name: String,

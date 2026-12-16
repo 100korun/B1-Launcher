@@ -9,6 +9,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::background::{self, Background, Rgba};
 use super::config::Config;
+use super::crash::{self, Diagnosis};
 use super::error::LauncherError;
 use super::install::versions::{self, StoredVersion};
 use super::instance::{Instance, Loader};
@@ -19,6 +20,7 @@ use super::mods::mrpack;
 use super::mods::updates::{self, ModUpdate};
 use super::net::{Net, run_blocking};
 use super::paths::Paths;
+use super::snapshot::{self, SnapshotInfo};
 use super::version::loader::{self, LoaderVersion};
 use super::version::manifest::{self, VersionManifest};
 
@@ -71,6 +73,8 @@ pub enum Command {
     InstallMod {
         instance: Instance,
         project_id: String,
+        /// For the snapshot taken before the install.
+        title: String,
         installed: HashSet<String>,
     },
     SetModEnabled {
@@ -100,6 +104,23 @@ pub enum Command {
     },
     /// Asks for a Java executable.
     PickJava,
+    /// Works out why the game crashed.
+    DiagnoseCrash {
+        instance: Instance,
+        log: Vec<String>,
+        exit_code: Option<i32>,
+        /// Unix seconds; older crash reports are ignored.
+        launched_at: u64,
+    },
+    ListSnapshots {
+        instance_id: String,
+    },
+    RestoreSnapshot {
+        instance_id: String,
+        snapshot_id: String,
+    },
+    /// Opens a file with the system's default program.
+    OpenFile(PathBuf),
     /// Ask for an image file and copy it into `backgrounds/`.
     PickBackground {
         keep: Option<String>,
@@ -199,6 +220,18 @@ pub enum Event {
         result: Result<Option<PathBuf>, String>,
     },
     JavaPicked(PathBuf),
+    CrashDiagnosed {
+        instance_id: String,
+        diagnosis: Diagnosis,
+    },
+    SnapshotsListed {
+        instance_id: String,
+        result: Result<Vec<SnapshotInfo>, String>,
+    },
+    SnapshotRestored {
+        instance_id: String,
+        result: Result<(), String>,
+    },
     BackgroundImported(Result<String, String>),
     BackgroundRendered {
         background: Background,
@@ -539,10 +572,12 @@ async fn handle(cmd: Command, ctx: &Ctx) {
         Command::InstallMod {
             instance,
             project_id,
+            title,
             installed,
         } => {
             let ctx = ctx.clone();
             tokio::spawn(async move {
+                take_snapshot(&ctx, &instance.id, snapshot::Reason::Install { title }).await;
                 let result =
                     manage::install(&ctx.net, &ctx.paths, &instance, &project_id, &installed)
                         .await
@@ -607,6 +642,8 @@ async fn handle(cmd: Command, ctx: &Ctx) {
         } => {
             let ctx = ctx.clone();
             tokio::spawn(async move {
+                let reason = snapshot::Reason::Update { count: list.len() };
+                take_snapshot(&ctx, &instance.id, reason).await;
                 let mut applied = 0;
                 let mut errors = Vec::new();
                 // Sequential: each update replaces a file in the same folder.
@@ -756,6 +793,90 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 }
             });
         }
+        Command::DiagnoseCrash {
+            instance,
+            log,
+            exit_code,
+            launched_at,
+        } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let dir = ctx.paths.instance_dir(&instance.id);
+                let with_mods = instance.loader.supports_mods();
+                let result = run_blocking(move || {
+                    let index = if with_mods {
+                        crash::ModIndex::build(&dir.join("mods"))
+                    } else {
+                        crash::ModIndex::default()
+                    };
+                    let input = crash::collect(&dir, log, exit_code, launched_at);
+                    Ok(crash::analyze(&input, &index))
+                })
+                .await;
+                match result {
+                    Ok(diagnosis) => ctx.events.send(Event::CrashDiagnosed {
+                        instance_id: instance.id,
+                        diagnosis,
+                    }),
+                    Err(e) => ctx
+                        .events
+                        .error(crate::core::i18n::t("Разбор вылета", "Crash analysis"), &e),
+                }
+            });
+        }
+        Command::ListSnapshots { instance_id } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let paths = ctx.paths.clone();
+                let id = instance_id.clone();
+                let result = run_blocking(move || snapshot::list(&paths, &id))
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::SnapshotsListed {
+                    instance_id,
+                    result,
+                });
+            });
+        }
+        Command::RestoreSnapshot {
+            instance_id,
+            snapshot_id,
+        } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let paths = ctx.paths.clone();
+                let id = instance_id.clone();
+                let result = run_blocking(move || snapshot::restore(&paths, &id, &snapshot_id))
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::SnapshotRestored {
+                    instance_id: instance_id.clone(),
+                    result,
+                });
+                let paths = ctx.paths.clone();
+                let id = instance_id.clone();
+                let result = run_blocking(move || snapshot::list(&paths, &id))
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::SnapshotsListed {
+                    instance_id,
+                    result,
+                });
+            });
+        }
+        Command::OpenFile(path) => {
+            let events = ctx.events.clone();
+            tokio::spawn(async move {
+                let result = super::net::run_blocking(move || {
+                    open::that_detached(&path)
+                        .map_err(|e| LauncherError::io(path.display().to_string(), e))
+                })
+                .await;
+                if let Err(e) = result {
+                    events.error(crate::core::i18n::t("Открытие файла", "Opening a file"), &e);
+                }
+            });
+        }
         Command::CheckLauncherUpdate { manual } => {
             let events = ctx.events.clone();
             tokio::spawn(async move {
@@ -794,6 +915,19 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 }
             });
         }
+    }
+}
+
+/// Saves `mods/` and `config/` before they change. A failure is reported but
+/// does not stop the install or update.
+async fn take_snapshot(ctx: &Ctx, instance_id: &str, reason: snapshot::Reason) {
+    let paths = ctx.paths.clone();
+    let id = instance_id.to_string();
+    if let Err(e) = run_blocking(move || snapshot::create(&paths, &id, reason)).await {
+        ctx.events.error(
+            crate::core::i18n::t("Снимок сборки", "Instance snapshot"),
+            &e,
+        );
     }
 }
 

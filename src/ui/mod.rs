@@ -2,6 +2,7 @@
 
 pub mod background;
 pub mod browse_tab;
+pub mod crash_dialog;
 pub mod dialogs;
 pub mod instance_settings;
 pub mod instance_view;

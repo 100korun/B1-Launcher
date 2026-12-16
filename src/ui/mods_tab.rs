@@ -166,6 +166,15 @@ fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
                 let dir = app.paths.instance_dir(id).join("mods");
                 app.send(Command::OpenPath(dir));
             }
+            if widgets::button(ui, crate::core::i18n::t("История", "History"))
+                .on_hover_text(crate::core::i18n::t(
+                    "Снимки модов и их настроек: вернуть сборку как было",
+                    "Snapshots of mods and their settings: roll the instance back",
+                ))
+                .clicked()
+            {
+                app.dialog = Some(Dialog::history(app, id));
+            }
             if widgets::button(ui, crate::core::i18n::t("Обновить список", "Refresh list"))
                 .clicked()
             {

@@ -29,6 +29,15 @@ pub enum Dialog {
         path: std::path::PathBuf,
         title: String,
     },
+    /// Why the game crashed; `disabled` holds suspects switched off here.
+    Crash {
+        instance_id: String,
+        disabled: std::collections::HashSet<String>,
+    },
+    /// Snapshots of mods and configs.
+    History {
+        instance_id: String,
+    },
 }
 
 pub struct NewInstanceForm {
@@ -89,6 +98,21 @@ impl Dialog {
     pub fn accounts() -> Self {
         Self::Accounts(AccountsForm::default())
     }
+
+    pub fn crash(instance_id: String) -> Self {
+        Self::Crash {
+            instance_id,
+            disabled: Default::default(),
+        }
+    }
+
+    /// Opens the history and loads the snapshot list.
+    pub fn history(app: &mut App, instance_id: &str) -> Self {
+        app.load_snapshots(instance_id);
+        Self::History {
+            instance_id: instance_id.to_string(),
+        }
+    }
 }
 
 enum Outcome {
@@ -138,6 +162,14 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             crate::core::i18n::t("Удаление мода", "Deleting a mod"),
             theme::DIALOG_WIDTH,
         ),
+        Dialog::Crash { .. } => (
+            crate::core::i18n::t("Почему игра вылетела", "Why the game crashed"),
+            theme::DIALOG_WIDE,
+        ),
+        Dialog::History { .. } => (
+            crate::core::i18n::t("История сборки", "Instance history"),
+            theme::DIALOG_WIDE,
+        ),
     };
     let modal = egui::Modal::new(egui::Id::unique("dialog"))
         .frame(theme::dialog_frame())
@@ -166,6 +198,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     path,
                     title,
                 } => confirm_delete_mod(app, ui, instance_id, path, title),
+                Dialog::Crash {
+                    instance_id,
+                    disabled,
+                } => close_if(super::crash_dialog::crash(app, ui, instance_id, disabled)),
+                Dialog::History { instance_id } => {
+                    close_if(super::crash_dialog::history(app, ui, instance_id))
+                }
             }
         });
     // The click that opened the dialog must not count as a click outside it.
@@ -173,6 +212,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if matches!(modal.inner, Outcome::Keep) && !close_requested {
         app.dialog = Some(dialog);
     }
+}
+
+fn close_if(close: bool) -> Outcome {
+    if close { Outcome::Close } else { Outcome::Keep }
 }
 
 fn footer(ui: &mut Ui, ok_label: &str, ok_enabled: bool) -> (bool, bool) {

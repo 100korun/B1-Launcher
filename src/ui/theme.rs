@@ -141,6 +141,8 @@ pub const NAME_FIELD_WIDTH: f32 = DIALOG_WIDTH - 120.0;
 pub const FILTER_WIDTH: f32 = DIALOG_WIDTH / 2.0;
 /// Height of opened combo box lists.
 pub const COMBO_LIST_HEIGHT: f32 = BUTTON_HEIGHT * 10.0;
+/// Scrollable part of the crash dialog.
+pub const CRASH_LIST_HEIGHT: f32 = BUTTON_HEIGHT * 14.0;
 
 // ---- Text -------------------------------------------------------------------
 

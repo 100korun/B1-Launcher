@@ -116,7 +116,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                         CardState::Available
                     };
                     if row(ui, hit, state) {
-                        install = Some(hit.project_id.clone());
+                        install = Some((hit.project_id.clone(), hit.title.clone()));
                     }
                 }
             });
@@ -155,8 +155,8 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
             });
         });
 
-    if let Some(project) = install {
-        app.install_mod(id, &project);
+    if let Some((project, title)) = install {
+        app.install_mod(id, &project, &title);
     }
     if let Some(offset) = page {
         app.browse.offset = offset;
