@@ -12,6 +12,8 @@ pub enum Dialog {
     NewInstance(NewInstanceForm),
     Settings(Box<Settings>),
     Accounts(AccountsForm),
+    /// Downloaded game versions; keeps the unsaved settings form to return to.
+    Versions(Box<Settings>),
     ConfirmDelete {
         id: String,
         name: String,
@@ -98,6 +100,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Dialog::NewInstance(_) => ("Новая сборка", theme::DIALOG_WIDE),
         Dialog::Settings(_) => ("Настройки лаунчера", theme::DIALOG_WIDE),
         Dialog::Accounts(_) => ("Ники", theme::DIALOG_WIDTH),
+        Dialog::Versions(_) => ("Скачанные версии Minecraft", theme::DIALOG_WIDE),
         Dialog::ConfirmDelete { .. } => ("Удаление сборки", theme::DIALOG_WIDTH),
         Dialog::ConfirmDeleteMod { .. } => ("Удаление мода", theme::DIALOG_WIDTH),
     };
@@ -116,6 +119,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::NewInstance(form) => new_instance(app, ui, form),
                 Dialog::Settings(settings) => settings_dialog(app, ui, settings),
                 Dialog::Accounts(form) => accounts_dialog(app, ui, form),
+                Dialog::Versions(settings) => versions_dialog(app, ui, settings),
                 Dialog::ConfirmDelete { id, name } => confirm_delete(app, ui, id, name),
                 Dialog::ConfirmDeleteMod {
                     instance_id,
@@ -462,9 +466,19 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
             .color(theme::TEXT_FAINT)
             .size(theme::FONT_SMALL),
     );
-    if ui.link("Открыть папку лаунчера").clicked() {
-        let dir = app.paths.data_dir.clone();
-        app.send(crate::core::tasks::Command::OpenPath(dir));
+    let mut open_versions = false;
+    ui.horizontal(|ui| {
+        if ui.link("Открыть папку лаунчера").clicked() {
+            let dir = app.paths.data_dir.clone();
+            app.send(crate::core::tasks::Command::OpenPath(dir));
+        }
+        open_versions = ui.link("Скачанные версии Minecraft").clicked();
+    });
+    if open_versions {
+        app.stored_versions = crate::app::LoadState::Loading;
+        app.send(crate::core::tasks::Command::ListVersions);
+        app.dialog = Some(Dialog::Versions(Box::new(s.clone())));
+        return Outcome::Close;
     }
 
     let (ok, cancel) = footer(ui, "Сохранить", true);
@@ -478,6 +492,91 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
         app.config.settings = s.clone();
         app.save_config();
         app.toasts.success("Настройки сохранены");
+        return Outcome::Close;
+    }
+    Outcome::Keep
+}
+
+fn versions_dialog(app: &mut App, ui: &mut Ui, settings: &mut Settings) -> Outcome {
+    use crate::app::LoadState;
+    use crate::core::install::versions;
+
+    ui.label(
+        RichText::new(
+            "Файлы версий общие для всех сборок. Удалить можно только версии, \
+             которые не нужны ни одной сборке.",
+        )
+        .color(theme::TEXT_DIM),
+    );
+    ui.add_space(theme::SPACE_SM);
+
+    let mut delete = None;
+    match &app.stored_versions {
+        LoadState::Idle | LoadState::Loading => {
+            ui.spinner();
+        }
+        LoadState::Failed(e) => {
+            ui.label(RichText::new(e).color(theme::DANGER));
+        }
+        LoadState::Ready(list) if list.is_empty() => {
+            ui.label(RichText::new("Скачанных версий нет").color(theme::TEXT_FAINT));
+        }
+        LoadState::Ready(list) => {
+            let total: u64 = list.iter().map(|v| v.size).sum();
+            egui::ScrollArea::vertical()
+                .max_height(theme::COMBO_LIST_HEIGHT)
+                .show(ui, |ui| {
+                    egui::Grid::new("stored_versions")
+                        .num_columns(3)
+                        .striped(true)
+                        .spacing([theme::SPACE_LG, theme::SPACE_SM])
+                        .show(ui, |ui| {
+                            for v in list {
+                                let users: Vec<&str> = app
+                                    .config
+                                    .instances
+                                    .iter()
+                                    .filter(|i| versions::dirs_used_by(i).contains(&v.id))
+                                    .map(|i| i.name.as_str())
+                                    .collect();
+                                ui.label(RichText::new(&v.id).color(theme::TEXT));
+                                ui.label(
+                                    RichText::new(widgets::format_megabytes(v.size))
+                                        .color(theme::TEXT_DIM),
+                                );
+                                if users.is_empty() {
+                                    if ui.small_button("Удалить").clicked() {
+                                        delete = Some(v.id.clone());
+                                    }
+                                } else {
+                                    ui.label(
+                                        RichText::new("используется").color(theme::TEXT_FAINT),
+                                    )
+                                    .on_hover_text(users.join(", "));
+                                }
+                                ui.end_row();
+                            }
+                        });
+                });
+            ui.add_space(theme::SPACE_SM);
+            ui.label(
+                RichText::new(format!("Всего: {}", widgets::format_megabytes(total)))
+                    .color(theme::TEXT_DIM),
+            );
+        }
+    }
+    if let Some(id) = delete {
+        app.stored_versions = LoadState::Loading;
+        app.send(crate::core::tasks::Command::DeleteVersion(id));
+    }
+
+    ui.add_space(theme::SPACE);
+    let mut back = false;
+    widgets::right_row(ui, |ui| {
+        back = widgets::button(ui, "Назад").clicked();
+    });
+    if back {
+        app.dialog = Some(Dialog::Settings(Box::new(std::mem::take(settings))));
         return Outcome::Close;
     }
     Outcome::Keep

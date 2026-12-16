@@ -8,6 +8,7 @@ use eframe::egui;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::core::config::Config;
+use crate::core::install::versions::StoredVersion;
 use crate::core::instance::{Instance, Loader};
 use crate::core::launch::LaunchRequest;
 use crate::core::mods::manage::InstalledMod;
@@ -196,6 +197,8 @@ pub struct App {
     pub exporting: HashSet<String>,
     /// Instance being renamed inline in the sidebar: (id, edited name).
     pub renaming: Option<(String, String)>,
+    /// Folders in `minecraft/versions`, loaded when the versions dialog opens.
+    pub stored_versions: LoadState<Vec<StoredVersion>>,
     pub launcher_update: LauncherUpdate,
     /// Window was minimized because a game started.
     hidden_for_game: bool,
@@ -246,6 +249,7 @@ impl App {
             importing: None,
             exporting: HashSet::new(),
             renaming: None,
+            stored_versions: LoadState::Idle,
             launcher_update: LauncherUpdate::Unknown,
             hidden_for_game: false,
         };
@@ -723,6 +727,7 @@ impl App {
                 self.toasts.error(format!("{context}: {message}"));
             }
             Event::ManifestLoaded(result) => self.manifest = result.into(),
+            Event::VersionsListed(result) => self.stored_versions = result.into(),
             Event::InstanceCreated(result) => match result {
                 Ok(instance) => {
                     self.toasts

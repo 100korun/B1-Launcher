@@ -9,13 +9,14 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::config::Config;
 use super::error::LauncherError;
+use super::install::versions::{self, StoredVersion};
 use super::instance::{Instance, Loader};
 use super::launch::{self, LaunchReporter, LaunchRequest};
 use super::mods::manage::{self, InstalledMod};
 use super::mods::modrinth::{self, SearchResponse, SortIndex};
 use super::mods::mrpack;
 use super::mods::updates::{self, ModUpdate};
-use super::net::Net;
+use super::net::{Net, run_blocking};
 use super::paths::Paths;
 use super::version::loader::{self, LoaderVersion};
 use super::version::manifest::{self, VersionManifest};
@@ -42,6 +43,8 @@ pub enum Command {
     DeleteInstanceDir {
         instance_id: String,
     },
+    ListVersions,
+    DeleteVersion(String),
     LoadMods {
         instance: Instance,
         request_id: u64,
@@ -101,6 +104,7 @@ pub enum Event {
         message: String,
     },
     ManifestLoaded(Result<VersionManifest, String>),
+    VersionsListed(Result<Vec<StoredVersion>, String>),
     InstanceCreated(Result<Instance, String>),
     LoaderVersionsLoaded {
         loader: Loader,
@@ -352,6 +356,35 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             if let Some(sender) = sender {
                 let _ = sender.send(());
             }
+        }
+        Command::ListVersions => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let paths = ctx.paths.clone();
+                let result = run_blocking(move || versions::list(&paths))
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::VersionsListed(result));
+            });
+        }
+        Command::DeleteVersion(id) => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let paths = ctx.paths.clone();
+                if let Err(e) = run_blocking(move || {
+                    versions::delete(&paths, &id)?;
+                    Ok(())
+                })
+                .await
+                {
+                    ctx.events.error("Удаление версии", &e);
+                }
+                let paths = ctx.paths.clone();
+                let result = run_blocking(move || versions::list(&paths))
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::VersionsListed(result));
+            });
         }
         Command::DeleteInstanceDir { instance_id } => {
             let dir = ctx.paths.instance_dir(&instance_id);

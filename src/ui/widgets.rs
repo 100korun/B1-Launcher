@@ -408,6 +408,16 @@ pub fn app_icon() -> Option<Arc<IconData>> {
     }))
 }
 
+/// Size in megabytes for the UI, e.g. "412,5 МБ".
+pub fn format_megabytes(bytes: u64) -> String {
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    if mb >= 1024.0 {
+        format!("{:.1} ГБ", mb / 1024.0).replace('.', ",")
+    } else {
+        format!("{mb:.1} МБ").replace('.', ",")
+    }
+}
+
 /// A row exactly one button high whose contents are aligned to the right edge.
 /// Unlike a bare `right_to_left` layout it does not swallow the remaining
 /// height of auto-sized containers such as modals.

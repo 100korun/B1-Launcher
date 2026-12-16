@@ -115,6 +115,15 @@ pub async fn fetch_versions(net: &Net, loader: Loader, mc: &str) -> Result<Vec<L
     Ok(versions)
 }
 
+/// Folder in `versions/` where a loader profile is cached.
+pub fn profile_dir_name(loader: Loader, mc: &str, loader_version: &str) -> Option<String> {
+    meta_base(loader)?;
+    Some(format!(
+        "{}-{loader_version}-{mc}",
+        loader.label().to_lowercase()
+    ))
+}
+
 /// Downloads (or reads the cached) loader profile JSON.
 pub async fn fetch_profile(
     net: &Net,
@@ -125,7 +134,8 @@ pub async fn fetch_profile(
 ) -> Result<VersionJson> {
     let url = profile_url(loader, mc, loader_version)
         .ok_or_else(|| LauncherError::Unsupported("у Vanilla нет загрузчика".into()))?;
-    let cache_name = format!("{}-{loader_version}-{mc}", loader.label().to_lowercase());
+    let cache_name = profile_dir_name(loader, mc, loader_version)
+        .ok_or_else(|| LauncherError::Unsupported("у Vanilla нет загрузчика".into()))?;
     let cache = crate::core::archive::safe_join(&paths.versions(), &cache_name)?
         .join(format!("{cache_name}.json"));
     let data = match net.get_bytes(&url).await {

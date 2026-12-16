@@ -4,3 +4,4 @@ pub mod assets;
 pub mod client;
 pub mod java;
 pub mod libraries;
+pub mod versions;
