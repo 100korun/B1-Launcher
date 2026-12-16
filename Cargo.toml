@@ -1,6 +1,6 @@
 [package]
 name = "b1-launcher"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 description = "A lightweight Minecraft launcher without ads or telemetry"
 license = "MIT"
