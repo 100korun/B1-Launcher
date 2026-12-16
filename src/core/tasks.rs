@@ -302,7 +302,10 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             let path = ctx.paths.config_file();
             let result = tokio::task::block_in_place(|| config.save(&path));
             if let Err(e) = result {
-                ctx.events.error("Сохранение настроек", &e);
+                ctx.events.error(
+                    crate::core::i18n::t("Сохранение настроек", "Saving settings"),
+                    &e,
+                );
             }
         }
         Command::CreateInstance {
@@ -423,7 +426,10 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 })
                 .await
                 {
-                    ctx.events.error("Удаление версии", &e);
+                    ctx.events.error(
+                        crate::core::i18n::t("Удаление версии", "Deleting a version"),
+                        &e,
+                    );
                 }
                 let paths = ctx.paths.clone();
                 let result = run_blocking(move || versions::list(&paths))
@@ -440,7 +446,7 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                     Ok(()) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                     Err(e) => events.error(
-                        "Удаление сборки",
+                        crate::core::i18n::t("Удаление сборки", "Deleting an instance"),
                         &LauncherError::io(dir.display().to_string(), e),
                     ),
                 }
@@ -508,7 +514,10 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 })
                 .await;
                 if let Err(e) = result {
-                    ctx.events.error("Переключение мода", &e);
+                    ctx.events.error(
+                        crate::core::i18n::t("Переключение мода", "Toggling a mod"),
+                        &e,
+                    );
                 }
                 ctx.events.send(Event::ModsChanged {
                     instance_id: instance.id,
@@ -520,7 +529,8 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             tokio::spawn(async move {
                 let result = super::net::run_blocking(move || manage::remove(&path)).await;
                 if let Err(e) = result {
-                    ctx.events.error("Удаление мода", &e);
+                    ctx.events
+                        .error(crate::core::i18n::t("Удаление мода", "Deleting a mod"), &e);
                 }
                 ctx.events.send(Event::ModsChanged {
                     instance_id: instance.id,
@@ -569,8 +579,14 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             let ctx = ctx.clone();
             tokio::spawn(async move {
                 let picked = rfd::AsyncFileDialog::new()
-                    .set_title("Импорт сборки .mrpack")
-                    .add_filter("Сборка Modrinth", &["mrpack"])
+                    .set_title(crate::core::i18n::t(
+                        "Импорт сборки .mrpack",
+                        "Importing a .mrpack instance",
+                    ))
+                    .add_filter(
+                        crate::core::i18n::t("Сборка Modrinth", "Modrinth instance"),
+                        &["mrpack"],
+                    )
                     .pick_file()
                     .await;
                 let Some(file) = picked else {
@@ -578,7 +594,7 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                     return;
                 };
                 ctx.events.send(Event::ImportProgress {
-                    stage: "Распаковка".into(),
+                    stage: crate::core::i18n::t("Распаковка", "Unpacking").into(),
                     done: 0,
                     total: 0,
                 });
@@ -590,7 +606,8 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                     &existing_ids,
                     move |done, total| {
                         events.send(Event::ImportProgress {
-                            stage: "Загрузка файлов".into(),
+                            stage: crate::core::i18n::t("Загрузка файлов", "Downloading files")
+                                .into(),
                             done,
                             total,
                         })
@@ -606,8 +623,14 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             let ctx = ctx.clone();
             tokio::spawn(async move {
                 let picked = rfd::AsyncFileDialog::new()
-                    .set_title("Экспорт сборки")
-                    .add_filter("Сборка Modrinth", &["mrpack"])
+                    .set_title(crate::core::i18n::t(
+                        "Экспорт сборки",
+                        "Exporting the instance",
+                    ))
+                    .add_filter(
+                        crate::core::i18n::t("Сборка Modrinth", "Modrinth instance"),
+                        &["mrpack"],
+                    )
                     .set_file_name(format!("{}.mrpack", sanitize_file_name(&instance.name)))
                     .save_file()
                     .await;
@@ -634,7 +657,10 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             let ctx = ctx.clone();
             tokio::spawn(async move {
                 let Some(file) = rfd::AsyncFileDialog::new()
-                    .set_title("Выберите картинку для фона")
+                    .set_title(crate::core::i18n::t(
+                        "Выберите картинку для фона",
+                        "Choose a background image",
+                    ))
                     .add_filter("PNG, JPG, WebP", background::IMAGE_EXTENSIONS)
                     .pick_file()
                     .await
@@ -668,7 +694,8 @@ async fn handle(cmd: Command, ctx: &Ctx) {
         Command::PickJava => {
             let events = ctx.events.clone();
             tokio::spawn(async move {
-                let mut dialog = rfd::AsyncFileDialog::new().set_title("Выберите Java");
+                let mut dialog = rfd::AsyncFileDialog::new()
+                    .set_title(crate::core::i18n::t("Выберите Java", "Choose Java"));
                 if cfg!(windows) {
                     dialog = dialog.add_filter("Java", &["exe"]);
                 }
@@ -693,7 +720,9 @@ async fn handle(cmd: Command, ctx: &Ctx) {
         }
         Command::RestartLauncher => match super::updater::restart() {
             Ok(()) => ctx.events.send(Event::Quit),
-            Err(e) => ctx.events.error("Перезапуск", &e),
+            Err(e) => ctx
+                .events
+                .error(crate::core::i18n::t("Перезапуск", "Restart"), &e),
         },
         Command::OpenPath(path) => {
             let events = ctx.events.clone();
@@ -706,7 +735,10 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 })
                 .await;
                 if let Err(e) = result {
-                    events.error("Открытие папки", &e);
+                    events.error(
+                        crate::core::i18n::t("Открытие папки", "Opening a folder"),
+                        &e,
+                    );
                 }
             });
         }

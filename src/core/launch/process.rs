@@ -145,9 +145,9 @@ pub async fn run(
         .stderr(Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| LauncherError::io(format!("запуск {}", java.display()), e))?;
+    let mut child = cmd.spawn().map_err(|e| {
+        LauncherError::io(crate::tr!("запуск {}", "starting {}", java.display()), e)
+    })?;
     on_started();
 
     let mut readers = Vec::new();
@@ -165,7 +165,12 @@ pub async fn run(
             child.wait().await
         }
     }
-    .map_err(|e| LauncherError::io("ожидание процесса игры", e))?;
+    .map_err(|e| {
+        LauncherError::io(
+            crate::core::i18n::t("ожидание процесса игры", "waiting for the game process"),
+            e,
+        )
+    })?;
 
     // A grandchild (e.g. the real JVM behind Oracle's `javapath` stub) may keep
     // the pipes open; do not hang on them forever.

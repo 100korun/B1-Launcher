@@ -23,10 +23,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     update_banner(app, ui);
 
     ui.horizontal(|ui| {
-        widgets::caption(ui, "Сборки");
+        widgets::caption(ui, crate::core::i18n::t("Сборки", "Instances"));
         widgets::right_row(ui, |ui| {
             if widgets::ghost_icon_button(ui, widgets::Icon::Plus)
-                .on_hover_text("Новая сборка")
+                .on_hover_text(crate::core::i18n::t("Новая сборка", "New instance"))
                 .clicked()
             {
                 app.dialog = Some(Dialog::new_instance(app));
@@ -37,7 +37,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             });
             if import
                 .inner
-                .on_hover_text("Импорт сборки Modrinth (.mrpack)")
+                .on_hover_text(crate::core::i18n::t(
+                    "Импорт сборки Modrinth (.mrpack)",
+                    "Import a Modrinth instance (.mrpack)",
+                ))
                 .clicked()
             {
                 app.import_mrpack();
@@ -48,7 +51,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.spinner();
             let text = if total > 0 {
-                format!("{stage}: {done} из {total} МБ")
+                crate::tr!(
+                    "{stage}: {done} из {total} МБ",
+                    "{stage}: {done} of {total} MB"
+                )
             } else {
                 format!("{stage}…")
             };
@@ -92,7 +98,10 @@ fn full_width_separator(ui: &mut Ui) {
 
 fn instance_list(app: &mut App, ui: &mut Ui) {
     if app.config.instances.is_empty() {
-        ui.label(RichText::new("Сборок пока нет").color(theme::TEXT_FAINT));
+        ui.label(
+            RichText::new(crate::core::i18n::t("Сборок пока нет", "No instances yet"))
+                .color(theme::TEXT_FAINT),
+        );
         return;
     }
     let selected = app.config.selected_instance.clone();
@@ -217,16 +226,24 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
             clicked = Some(inst.id.clone());
         }
         response.context_menu(|ui| {
-            if ui.button("Переименовать").clicked() {
+            if ui
+                .button(crate::core::i18n::t("Переименовать", "Rename"))
+                .clicked()
+            {
                 start_rename = Some((inst.id.clone(), inst.name.clone()));
                 ui.close();
             }
-            if ui.button("Открыть папку").clicked() {
+            if ui
+                .button(crate::core::i18n::t("Открыть папку", "Open folder"))
+                .clicked()
+            {
                 open_dir = Some(inst.id.clone());
                 ui.close();
             }
             ui.separator();
-            let delete = egui::Button::new(RichText::new("Удалить…").color(theme::DANGER));
+            let delete = egui::Button::new(
+                RichText::new(crate::core::i18n::t("Удалить…", "Delete…")).color(theme::DANGER),
+            );
             if ui.add(delete).clicked() {
                 delete_request = Some((inst.id.clone(), inst.name.clone()));
                 ui.close();
@@ -261,9 +278,15 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
 /// Shown when a newer launcher version exists.
 fn update_banner(app: &mut App, ui: &mut Ui) {
     let (text, button) = match &app.launcher_update {
-        LauncherUpdate::Available(v) => (format!("Доступна версия {v}"), Some("Обновить")),
-        LauncherUpdate::Installing(v) => (format!("Устанавливаю {v}…"), None),
-        LauncherUpdate::Installed(v) => (format!("Установлена {v}"), Some("Перезапустить")),
+        LauncherUpdate::Available(v) => (
+            crate::tr!("Доступна версия {v}", "Version {v} is available"),
+            Some(crate::core::i18n::t("Обновить", "Update")),
+        ),
+        LauncherUpdate::Installing(v) => (crate::tr!("Устанавливаю {v}…", "Installing {v}…"), None),
+        LauncherUpdate::Installed(v) => (
+            crate::tr!("Установлена {v}", "{v} installed"),
+            Some(crate::core::i18n::t("Перезапустить", "Restart")),
+        ),
         _ => return,
     };
     let mut clicked = false;
@@ -300,7 +323,9 @@ fn account_bar(app: &mut App, ui: &mut Ui) {
     let row = ui.horizontal(|ui| {
         widgets::avatar(ui, name.as_deref(), theme::AVATAR);
 
-        let title = name.clone().unwrap_or_else(|| "Добавить ник".into());
+        let title = name
+            .clone()
+            .unwrap_or_else(|| crate::core::i18n::t("Добавить ник", "Add nickname").into());
         ui.add(
             egui::Label::new(
                 RichText::new(title)
@@ -313,13 +338,16 @@ fn account_bar(app: &mut App, ui: &mut Ui) {
 
         widgets::right_row(ui, |ui| {
             if widgets::gear_button(ui)
-                .on_hover_text("Настройки лаунчера")
+                .on_hover_text(crate::core::i18n::t(
+                    "Настройки лаунчера",
+                    "Launcher settings",
+                ))
                 .clicked()
             {
                 app.dialog = Some(Dialog::settings(app));
             }
-            let switch =
-                widgets::ghost_icon_button(ui, widgets::Icon::UpDown).on_hover_text("Сменить ник");
+            let switch = widgets::ghost_icon_button(ui, widgets::Icon::UpDown)
+                .on_hover_text(crate::core::i18n::t("Сменить ник", "Switch nickname"));
             let mut choose = None;
             let mut manage = false;
             egui::Popup::menu(&switch).gap(theme::SPACE_XS).show(|ui| {
@@ -357,7 +385,7 @@ fn account_bar(app: &mut App, ui: &mut Ui) {
                             theme::TEXT_DIM,
                         );
                     },
-                    "Управление никами…",
+                    crate::core::i18n::t("Управление никами…", "Manage nicknames…"),
                     false,
                 );
                 if manage_row.clicked() {

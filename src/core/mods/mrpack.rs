@@ -86,16 +86,22 @@ pub struct PackTarget {
 
 pub fn target(index: &PackIndex) -> Result<PackTarget> {
     if index.game != "minecraft" {
-        return Err(LauncherError::Unsupported(format!(
+        return Err(LauncherError::Unsupported(crate::tr!(
             "Сборка для игры «{}» не поддерживается",
+            "Packs for the game \"{}\" are not supported",
             index.game
         )));
     }
     let deps = &index.dependencies;
-    let mc_version = deps
-        .get("minecraft")
-        .cloned()
-        .ok_or_else(|| LauncherError::parse(INDEX_FILE, "не указана версия Minecraft"))?;
+    let mc_version = deps.get("minecraft").cloned().ok_or_else(|| {
+        LauncherError::parse(
+            INDEX_FILE,
+            crate::core::i18n::t(
+                "не указана версия Minecraft",
+                "the Minecraft version is not specified",
+            ),
+        )
+    })?;
     let (loader, loader_version) = if let Some(v) = deps.get("neoforge") {
         (Loader::NeoForge, Some(v.clone()))
     } else if let Some(v) = deps.get("forge") {
@@ -122,8 +128,15 @@ fn client_needs(file: &PackFile) -> bool {
 fn unpack_sync(archive_path: &Path, game_dir: &Path) -> Result<PackIndex> {
     let file = std::fs::File::open(archive_path).ctx(archive_path)?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file))?;
-    let data = archive::read_zip_entry(&mut zip, INDEX_FILE)?
-        .ok_or_else(|| LauncherError::parse(INDEX_FILE, "файл не найден — это не .mrpack"))?;
+    let data = archive::read_zip_entry(&mut zip, INDEX_FILE)?.ok_or_else(|| {
+        LauncherError::parse(
+            INDEX_FILE,
+            crate::core::i18n::t(
+                "файл не найден — это не .mrpack",
+                "file not found — this is not a .mrpack",
+            ),
+        )
+    })?;
     let index: PackIndex =
         serde_json::from_slice(&data).map_err(|e| LauncherError::parse(INDEX_FILE, e))?;
     target(&index)?;
@@ -153,7 +166,10 @@ pub fn pack_downloads(index: &PackIndex, game_dir: &Path) -> Result<Vec<Download
         let sha1_ok =
             f.hashes.sha1.len() == 40 && f.hashes.sha1.chars().all(|c| c.is_ascii_hexdigit());
         if !sha1_ok {
-            return Err(LauncherError::parse(&f.path, "нет корректного sha1"));
+            return Err(LauncherError::parse(
+                &f.path,
+                crate::core::i18n::t("нет корректного sha1", "no valid sha1"),
+            ));
         }
         let url = f.downloads.iter().find(|u| url_allowed(u)).ok_or_else(|| {
             LauncherError::ForbiddenUrl(
@@ -185,14 +201,21 @@ pub async fn import(
     let index: PackIndex = net::run_blocking(move || {
         let file = std::fs::File::open(&peek_path).ctx(&peek_path)?;
         let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file))?;
-        let data = archive::read_zip_entry(&mut zip, INDEX_FILE)?
-            .ok_or_else(|| LauncherError::parse(INDEX_FILE, "файл не найден — это не .mrpack"))?;
+        let data = archive::read_zip_entry(&mut zip, INDEX_FILE)?.ok_or_else(|| {
+            LauncherError::parse(
+                INDEX_FILE,
+                crate::core::i18n::t(
+                    "файл не найден — это не .mrpack",
+                    "file not found — this is not a .mrpack",
+                ),
+            )
+        })?;
         serde_json::from_slice(&data).map_err(|e| LauncherError::parse(INDEX_FILE, e))
     })
     .await?;
     let pack = target(&index)?;
     let name = if index.name.trim().is_empty() {
-        "Импортированная сборка".to_string()
+        crate::core::i18n::t("Импортированная сборка", "Imported instance").to_string()
     } else {
         index.name.trim().chars().take(48).collect()
     };
@@ -274,7 +297,10 @@ pub fn build_index(
         game: "minecraft".into(),
         version_id: "1.0.0".into(),
         name: instance.name.clone(),
-        summary: Some("Экспортировано из B1 Launcher".into()),
+        summary: Some(
+            crate::core::i18n::t("Экспортировано из B1 Launcher", "Exported from B1 Launcher")
+                .into(),
+        ),
         files,
         dependencies,
     };

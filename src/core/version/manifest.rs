@@ -43,10 +43,10 @@ impl VersionEntry {
 
     pub fn kind_label(&self) -> &str {
         match self.kind.as_str() {
-            "release" => "релиз",
-            "snapshot" => "снапшот",
-            "old_beta" => "бета",
-            "old_alpha" => "альфа",
+            "release" => crate::core::i18n::t("релиз", "release"),
+            "snapshot" => crate::core::i18n::t("снапшот", "snapshot"),
+            "old_beta" => crate::core::i18n::t("бета", "beta"),
+            "old_alpha" => crate::core::i18n::t("альфа", "alpha"),
             other => other,
         }
     }

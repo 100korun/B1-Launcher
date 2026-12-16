@@ -110,9 +110,12 @@ pub async fn sha512_file(path: &Path) -> Result<String> {
 pub async fn run_blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| LauncherError::Other(format!("Фоновая задача упала: {e}")))?
+    tokio::task::spawn_blocking(f).await.map_err(|e| {
+        LauncherError::Other(crate::tr!(
+            "Фоновая задача упала: {e}",
+            "A background task crashed: {e}"
+        ))
+    })?
 }
 
 /// One file to fetch.
@@ -397,7 +400,12 @@ impl Net {
         }
         while let Some(joined) = set.join_next().await {
             let result = joined
-                .map_err(|e| LauncherError::Other(format!("Загрузка прервана: {e}")))
+                .map_err(|e| {
+                    LauncherError::Other(crate::tr!(
+                        "Загрузка прервана: {e}",
+                        "Download interrupted: {e}"
+                    ))
+                })
                 .and_then(|r| r);
             if let Err(e) = result {
                 set.abort_all();

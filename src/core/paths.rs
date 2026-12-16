@@ -27,7 +27,13 @@ impl Paths {
             });
         }
         let dirs = directories::ProjectDirs::from("", "", "B1 Launcher").ok_or_else(|| {
-            LauncherError::Other("Не удалось определить папку пользователя".into())
+            LauncherError::Other(
+                crate::core::i18n::t(
+                    "Не удалось определить папку пользователя",
+                    "Could not determine the user folder",
+                )
+                .into(),
+            )
         })?;
         let root = if cfg!(windows) {
             // ProjectDirs appends `\data` on Windows; keep the tree flat instead.

@@ -102,14 +102,22 @@ pub fn installer_url(loader: Loader, mc: &str, version: &str) -> Option<String> 
 }
 
 pub async fn fetch_versions(net: &Net, loader: Loader, mc: &str) -> Result<Vec<LoaderVersion>> {
-    let base = maven_base(loader, mc)
-        .ok_or_else(|| LauncherError::Unsupported("у этого загрузчика нет установщика".into()))?;
+    let base = maven_base(loader, mc).ok_or_else(|| {
+        LauncherError::Unsupported(
+            crate::core::i18n::t(
+                "у этого загрузчика нет установщика",
+                "this mod loader has no installer",
+            )
+            .into(),
+        )
+    })?;
     let data = net.get_bytes(&format!("{base}/maven-metadata.xml")).await?;
     let xml = String::from_utf8_lossy(&data);
     let versions = versions_for(loader, mc, &parse_metadata(&xml));
     if versions.is_empty() {
-        return Err(LauncherError::Unsupported(format!(
+        return Err(LauncherError::Unsupported(crate::tr!(
             "{} пока не поддерживает Minecraft {mc}",
+            "{} does not support Minecraft {mc} yet",
             loader.label()
         )));
     }

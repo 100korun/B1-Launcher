@@ -31,7 +31,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                     .num_columns(2)
                     .spacing([theme::SPACE_LG, theme::SPACE])
                     .show(ui, |ui| {
-                        ui.label("Название");
+                        ui.label(crate::core::i18n::t("Название", "Name"));
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut instance.name)
                                 .desired_width(theme::NAME_FIELD_WIDTH)
@@ -44,7 +44,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                         }
                         ui.end_row();
 
-                        ui.label("Версия");
+                        ui.label(crate::core::i18n::t("Версия", "Version"));
                         let loader = match &instance.loader_version {
                             Some(v) => format!("{} {v}", instance.loader.label()),
                             None => instance.loader.label().to_string(),
@@ -57,15 +57,23 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                                 ))
                                 .color(theme::TEXT_DIM),
                             );
-                            change_version = ui.small_button("Изменить").clicked();
+                            change_version = ui
+                                .small_button(crate::core::i18n::t("Изменить", "Change"))
+                                .clicked();
                         });
                         ui.end_row();
 
-                        ui.label("Память");
+                        ui.label(crate::core::i18n::t("Память", "Memory"));
                         ui.vertical(|ui| {
                             let mut custom = instance.memory_mb.is_some();
                             if ui
-                                .checkbox(&mut custom, "Своё значение для этой сборки")
+                                .checkbox(
+                                    &mut custom,
+                                    crate::core::i18n::t(
+                                        "Своё значение для этой сборки",
+                                        "Custom value for this instance",
+                                    ),
+                                )
                                 .changed()
                             {
                                 instance.memory_mb = custom.then_some(global_memory);
@@ -75,15 +83,16 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                                 let r = ui.add(
                                     egui::Slider::new(mem, MIN_MEMORY_MB..=max_memory)
                                         .step_by(f64::from(MEMORY_STEP_MB))
-                                        .suffix(" МБ"),
+                                        .suffix(crate::core::i18n::t(" МБ", " MB")),
                                 );
                                 if r.drag_stopped() || (r.changed() && !r.dragged()) {
                                     save = true;
                                 }
                             } else {
                                 ui.label(
-                                    RichText::new(format!(
-                                        "Как в настройках лаунчера: {global_memory} МБ"
+                                    RichText::new(crate::tr!(
+                                        "Как в настройках лаунчера: {global_memory} МБ",
+                                        "Same as launcher settings: {global_memory} MB"
                                     ))
                                     .color(theme::TEXT_FAINT)
                                     .size(theme::FONT_SMALL),
@@ -92,10 +101,13 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                         });
                         ui.end_row();
 
-                        ui.label("Аргументы JVM");
+                        ui.label(crate::core::i18n::t("Аргументы JVM", "JVM arguments"));
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut instance.jvm_args)
-                                .hint_text("например, -XX:+UseZGC")
+                                .hint_text(crate::core::i18n::t(
+                                    "например, -XX:+UseZGC",
+                                    "for example, -XX:+UseZGC",
+                                ))
                                 .desired_width(theme::DIALOG_WIDTH),
                         );
                         save |= r.lost_focus();
@@ -105,7 +117,13 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                         ui.vertical(|ui| {
                             let mut custom = instance.java_path.is_some();
                             if ui
-                                .checkbox(&mut custom, "Своя Java для этой сборки")
+                                .checkbox(
+                                    &mut custom,
+                                    crate::core::i18n::t(
+                                        "Своя Java для этой сборки",
+                                        "Custom Java for this instance",
+                                    ),
+                                )
                                 .changed()
                             {
                                 instance.java_path = custom.then(String::new);
@@ -114,7 +132,10 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                             if let Some(path) = instance.java_path.as_mut() {
                                 let r = ui.add(
                                     egui::TextEdit::singleline(path)
-                                        .hint_text("путь к javaw.exe / java")
+                                        .hint_text(crate::core::i18n::t(
+                                            "путь к javaw.exe / java",
+                                            "path to javaw.exe / java",
+                                        ))
                                         .desired_width(theme::DIALOG_WIDTH),
                                 );
                                 save |= r.lost_focus();
@@ -126,16 +147,31 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
 
             ui.add_space(theme::SPACE);
             ui.horizontal(|ui| {
-                open_dir = widgets::button(ui, "Открыть папку").clicked();
+                open_dir =
+                    widgets::button(ui, crate::core::i18n::t("Открыть папку", "Open folder"))
+                        .clicked();
                 if exporting {
                     ui.spinner();
-                    ui.label(RichText::new("Экспорт…").color(theme::TEXT_DIM));
+                    ui.label(
+                        RichText::new(crate::core::i18n::t("Экспорт…", "Export…"))
+                            .color(theme::TEXT_DIM),
+                    );
                 } else {
-                    export = widgets::button(ui, "Экспорт .mrpack")
-                        .on_hover_text("Сохранить сборку в файл, чтобы поделиться с друзьями")
-                        .clicked();
+                    export = widgets::button(
+                        ui,
+                        crate::core::i18n::t("Экспорт .mrpack", "Export .mrpack"),
+                    )
+                    .on_hover_text(crate::core::i18n::t(
+                        "Сохранить сборку в файл, чтобы поделиться с друзьями",
+                        "Save the instance to a file to share with friends",
+                    ))
+                    .clicked();
                 }
-                delete = widgets::danger_button(ui, "Удалить сборку").clicked();
+                delete = widgets::danger_button(
+                    ui,
+                    crate::core::i18n::t("Удалить сборку", "Delete instance"),
+                )
+                .clicked();
             });
         });
     if save {
@@ -149,7 +185,10 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     }
     if change_version {
         if app.state(id).is_busy() {
-            app.toasts.error("Сначала закройте игру");
+            app.toasts.error(crate::core::i18n::t(
+                "Сначала закройте игру",
+                "Close the game first",
+            ));
         } else {
             app.dialog = Dialog::edit_version(app, id);
         }

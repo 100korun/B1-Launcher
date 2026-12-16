@@ -46,8 +46,9 @@ async fn loader_version(net: &Net, instance: &Instance) -> Result<String> {
     loader::recommended(&versions)
         .map(|v| v.version.clone())
         .ok_or_else(|| {
-            LauncherError::Unsupported(format!(
+            LauncherError::Unsupported(crate::tr!(
                 "нет версий {} для Minecraft {}",
+                "no {} versions for Minecraft {}",
                 instance.loader.label(),
                 instance.mc_version
             ))
@@ -125,14 +126,22 @@ async fn prepare(
         net::run_blocking(move || options::ensure(&dir, language, &mc)).await?;
     }
 
-    reporter.stage("Загрузка версии", 0, 1);
+    reporter.stage(
+        crate::core::i18n::t("Загрузка версии", "Downloading the version"),
+        0,
+        1,
+    );
     let vanilla = client::vanilla_version(net, paths, &instance.mc_version).await?;
     let mut client_jar =
         client::download_client(net, paths, &vanilla, &instance.mc_version).await?;
     let version = if instance.loader.uses_installer() {
         // Forge/NeoForge installers run Java tools, so Java comes first.
         let loader_version = loader_version(net, &instance).await?;
-        reporter.stage("Подготовка Java", 0, 1);
+        reporter.stage(
+            crate::core::i18n::t("Подготовка Java", "Preparing Java"),
+            0,
+            1,
+        );
         let java = {
             let r = reporter.clone();
             resolve_java(
@@ -141,7 +150,13 @@ async fn prepare(
                 &instance,
                 &settings,
                 vanilla.java_major(),
-                move |done, total| r.stage("Загрузка Java", done, total),
+                move |done, total| {
+                    r.stage(
+                        crate::core::i18n::t("Загрузка Java", "Downloading Java"),
+                        done,
+                        total,
+                    )
+                },
             )
             .await?
         };
@@ -171,7 +186,11 @@ async fn prepare(
     {
         let r = reporter.clone();
         net.download_all(libs.downloads(), move |done, total| {
-            r.stage("Загрузка библиотек", done, total)
+            r.stage(
+                crate::core::i18n::t("Загрузка библиотек", "Downloading libraries"),
+                done,
+                total,
+            )
         })
         .await?;
     }
@@ -182,7 +201,11 @@ async fn prepare(
         .join("natives")
         .join(&instance.id);
     if !libs.natives.is_empty() {
-        reporter.stage("Распаковка natives", 0, 1);
+        reporter.stage(
+            crate::core::i18n::t("Распаковка natives", "Unpacking natives"),
+            0,
+            1,
+        );
         let natives = libs.natives.clone();
         let dir = natives_dir.clone();
         net::run_blocking(move || libraries::extract_natives(&natives, &dir)).await?;
@@ -191,12 +214,20 @@ async fn prepare(
     let installed_assets = {
         let r = reporter.clone();
         assets::install(net, paths, &vanilla, &game_dir, move |done, total| {
-            r.stage("Загрузка ресурсов", done, total)
+            r.stage(
+                crate::core::i18n::t("Загрузка ресурсов", "Downloading assets"),
+                done,
+                total,
+            )
         })
         .await?
     };
 
-    reporter.stage("Подготовка Java", 0, 1);
+    reporter.stage(
+        crate::core::i18n::t("Подготовка Java", "Preparing Java"),
+        0,
+        1,
+    );
     let java_path = {
         let r = reporter.clone();
         resolve_java(
@@ -205,12 +236,18 @@ async fn prepare(
             &instance,
             &settings,
             version.java_major(),
-            move |done, total| r.stage("Загрузка Java", done, total),
+            move |done, total| {
+                r.stage(
+                    crate::core::i18n::t("Загрузка Java", "Downloading Java"),
+                    done,
+                    total,
+                )
+            },
         )
         .await?
     };
 
-    reporter.stage("Запуск", 0, 1);
+    reporter.stage(crate::core::i18n::t("Запуск", "Launching"), 0, 1);
     let separator = if cfg!(windows) { ";" } else { ":" };
     let mut classpath: Vec<String> = libs
         .classpath
@@ -268,8 +305,9 @@ async fn prepare(
     );
     command.extend(args::game_args(&version, &env, &vars));
 
-    reporter.line(format!(
+    reporter.line(crate::tr!(
         "[B1 Launcher] Java: {}, память: {memory} МБ, версия: {}",
+        "[B1 Launcher] Java: {}, memory: {memory} MB, version: {}",
         java_path.display(),
         version.id
     ));

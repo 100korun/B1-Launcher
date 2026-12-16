@@ -8,19 +8,22 @@ use crate::core::tasks::Command;
 
 pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     ui.horizontal(|ui| {
-        if widgets::button(ui, "Копировать всё").clicked() {
+        if widgets::button(ui, crate::core::i18n::t("Копировать всё", "Copy all")).clicked()
+        {
             let text = app
                 .states
                 .get(id)
                 .map(|s| s.logs.iter().cloned().collect::<Vec<_>>().join("\n"))
                 .unwrap_or_default();
             ui.ctx().copy_text(text);
-            app.toasts.success("Логи скопированы");
+            app.toasts
+                .success(crate::core::i18n::t("Логи скопированы", "Logs copied"));
         }
-        if widgets::button(ui, "Очистить").clicked() {
+        if widgets::button(ui, crate::core::i18n::t("Очистить", "Clear")).clicked() {
             app.state(id).logs.clear();
         }
-        if widgets::button(ui, "Папка логов").clicked() {
+        if widgets::button(ui, crate::core::i18n::t("Папка логов", "Logs folder")).clicked()
+        {
             let dir = app.paths.instance_dir(id).join("logs");
             app.send(Command::OpenPath(dir));
         }
@@ -31,8 +34,11 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     if state.logs.is_empty() {
         widgets::empty_state(
             ui,
-            "Логов пока нет",
-            "Здесь появится вывод игры после запуска",
+            crate::core::i18n::t("Логов пока нет", "No logs yet"),
+            crate::core::i18n::t(
+                "Здесь появится вывод игры после запуска",
+                "Game output will appear here after launch",
+            ),
         );
         return;
     }
@@ -46,8 +52,10 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                 for line in state.logs.range(range) {
                     let color = if line.contains("/ERROR]")
                         || line.contains("Exception")
-                        || line.starts_with("[B1 Launcher] Ошибка")
-                    {
+                        || line.starts_with(crate::core::i18n::t(
+                            "[B1 Launcher] Ошибка",
+                            "[B1 Launcher] Error",
+                        )) {
                         theme::DANGER
                     } else if line.contains("/WARN]") {
                         theme::WARNING

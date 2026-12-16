@@ -240,7 +240,10 @@ impl App {
                 let ctx = tasks::Ctx::new(paths.clone(), net, events);
                 runtime.spawn(tasks::run_dispatcher(cmd_rx, ctx));
             }
-            Err(e) => toasts.error(format!("Не удалось инициализировать сеть: {e}")),
+            Err(e) => toasts.error(crate::tr!(
+                "Не удалось инициализировать сеть: {e}",
+                "Could not initialise networking: {e}"
+            )),
         }
 
         let mut app = Self {
@@ -295,8 +298,10 @@ impl App {
     pub fn apply_launcher_update(&mut self) {
         if let LauncherUpdate::Available(v) = &self.launcher_update {
             if self.any_running() {
-                self.toasts
-                    .error("Закройте игру перед обновлением лаунчера");
+                self.toasts.error(crate::core::i18n::t(
+                    "Закройте игру перед обновлением лаунчера",
+                    "Close the game before updating the launcher",
+                ));
                 return;
             }
             self.launcher_update = LauncherUpdate::Installing(v.clone());
@@ -306,8 +311,10 @@ impl App {
 
     pub fn send(&mut self, cmd: Command) {
         if self.cmd_tx.send(cmd).is_err() {
-            self.toasts
-                .error("Фоновые задачи остановлены, перезапустите лаунчер");
+            self.toasts.error(crate::core::i18n::t(
+                "Фоновые задачи остановлены, перезапустите лаунчер",
+                "Background tasks have stopped, restart the launcher",
+            ));
         }
     }
 
@@ -389,9 +396,10 @@ impl App {
     /// Moves the instance folder to match its name (not while the game runs).
     pub fn rename_instance_dir(&mut self, id: &str, name: &str) {
         if self.states.get(id).is_some_and(InstanceState::is_busy) {
-            self.toasts.info(
+            self.toasts.info(crate::core::i18n::t(
                 "Папка сборки переименуется при следующем переименовании, когда игра закрыта",
-            );
+                "The instance folder will be renamed next time you rename it with the game closed",
+            ));
             return;
         }
         let taken = self.config.instances.iter().map(|i| i.id.clone()).collect();
@@ -428,8 +436,10 @@ impl App {
 
     pub fn delete_instance(&mut self, id: &str) {
         if self.states.get(id).is_some_and(InstanceState::is_busy) {
-            self.toasts
-                .error("Нельзя удалить сборку, пока она запускается или запущена");
+            self.toasts.error(crate::core::i18n::t(
+                "Нельзя удалить сборку, пока она запускается или запущена",
+                "Can't delete an instance while it is starting or running",
+            ));
             return;
         }
         self.config.instances.retain(|i| i.id != id);
@@ -451,12 +461,17 @@ impl App {
             return;
         }
         if self.state(id).mods_busy() {
-            self.toasts
-                .error("Дождитесь окончания установки или обновления модов");
+            self.toasts.error(crate::core::i18n::t(
+                "Дождитесь окончания установки или обновления модов",
+                "Wait until mods finish installing or updating",
+            ));
             return;
         }
         let Some(account) = self.config.selected_account().cloned() else {
-            self.toasts.error("Сначала добавьте ник внизу слева");
+            self.toasts.error(crate::core::i18n::t(
+                "Сначала добавьте ник внизу слева",
+                "Add a nickname at the bottom left first",
+            ));
             self.dialog = Some(Dialog::accounts());
             return;
         };
@@ -464,7 +479,7 @@ impl App {
         {
             let state = self.state(id);
             state.status = RunStatus::Preparing {
-                stage: "Подготовка".into(),
+                stage: crate::core::i18n::t("Подготовка", "Preparing").into(),
                 done: 0,
                 total: 0,
             };
@@ -528,7 +543,10 @@ impl App {
             return;
         };
         if self.state(id).is_busy() {
-            self.toasts.error("Закройте игру, чтобы устанавливать моды");
+            self.toasts.error(crate::core::i18n::t(
+                "Закройте игру, чтобы устанавливать моды",
+                "Close the game to install mods",
+            ));
             return;
         }
         let installed = self.installed_project_ids(id);
@@ -621,7 +639,11 @@ impl App {
         if self.importing.is_some() {
             return;
         }
-        self.importing = Some(("Выбор файла".into(), 0, 0));
+        self.importing = Some((
+            crate::core::i18n::t("Выбор файла", "File picker").into(),
+            0,
+            0,
+        ));
         let existing_ids = self.config.instances.iter().map(|i| i.id.clone()).collect();
         self.send(Command::ImportMrpack { existing_ids });
     }
@@ -676,10 +698,15 @@ impl App {
             } => {
                 self.state(&instance_id).mods.installing.remove(&project_id);
                 match result {
-                    Ok(names) => self
-                        .toasts
-                        .success(format!("Установлено: {}", names.join(", "))),
-                    Err(e) => self.toasts.error(format!("Не удалось установить мод: {e}")),
+                    Ok(names) => self.toasts.success(crate::tr!(
+                        "Установлено: {}",
+                        "Installed: {}",
+                        names.join(", ")
+                    )),
+                    Err(e) => self.toasts.error(crate::tr!(
+                        "Не удалось установить мод: {e}",
+                        "Could not install the mod: {e}"
+                    )),
                 }
                 self.after_mods_changed(&instance_id);
             }
@@ -693,10 +720,14 @@ impl App {
             } => {
                 if let Ok(list) = &result {
                     if list.is_empty() {
-                        self.toasts.info("Все моды обновлены");
+                        self.toasts.info(crate::core::i18n::t(
+                            "Все моды обновлены",
+                            "All mods are up to date",
+                        ));
                     }
                 } else if let Err(e) = &result {
-                    self.toasts.error(format!("Проверка обновлений: {e}"));
+                    self.toasts
+                        .error(crate::tr!("Проверка обновлений: {e}", "Update check: {e}"));
                 }
                 self.state(&instance_id).mods.updates = result.into();
             }
@@ -706,8 +737,13 @@ impl App {
             } => {
                 self.state(&instance_id).mods.updating = false;
                 match result {
-                    Ok(n) => self.toasts.success(format!("Обновлено модов: {n}")),
-                    Err(e) => self.toasts.error(format!("Не все моды обновились:\n{e}")),
+                    Ok(n) => self
+                        .toasts
+                        .success(crate::tr!("Обновлено модов: {n}", "Mods updated: {n}")),
+                    Err(e) => self.toasts.error(crate::tr!(
+                        "Не все моды обновились:\n{e}",
+                        "Not all mods were updated:\n{e}"
+                    )),
                 }
                 self.after_mods_changed(&instance_id);
             }
@@ -720,16 +756,24 @@ impl App {
                     Ok(Some(mut instance)) => {
                         // Another instance may have taken the id meanwhile.
                         if self.config.instance(&instance.id).is_some() {
-                            self.toasts.error("Сборка с такой папкой уже есть");
+                            self.toasts.error(crate::core::i18n::t(
+                                "Сборка с такой папкой уже есть",
+                                "An instance with this folder already exists",
+                            ));
                             return;
                         }
                         instance.created_at = crate::core::instance::now_unix();
-                        self.toasts
-                            .success(format!("Сборка «{}» импортирована", instance.name));
+                        self.toasts.success(crate::tr!(
+                            "Сборка «{}» импортирована",
+                            "Instance \"{}\" imported",
+                            instance.name
+                        ));
                         self.add_instance(instance);
                     }
                     Ok(None) => {}
-                    Err(e) => self.toasts.error(format!("Импорт не удался: {e}")),
+                    Err(e) => self
+                        .toasts
+                        .error(crate::tr!("Импорт не удался: {e}", "Import failed: {e}")),
                 }
             }
             Event::ExportFinished {
@@ -738,11 +782,15 @@ impl App {
             } => {
                 self.exporting.remove(&instance_id);
                 match result {
-                    Ok(Some(path)) => self
-                        .toasts
-                        .success(format!("Сборка сохранена: {}", path.display())),
+                    Ok(Some(path)) => self.toasts.success(crate::tr!(
+                        "Сборка сохранена: {}",
+                        "Instance saved: {}",
+                        path.display()
+                    )),
                     Ok(None) => {}
-                    Err(e) => self.toasts.error(format!("Экспорт не удался: {e}")),
+                    Err(e) => self
+                        .toasts
+                        .error(crate::tr!("Экспорт не удался: {e}", "Export failed: {e}")),
                 }
             }
             Event::BackgroundImported(result) => {
@@ -763,13 +811,17 @@ impl App {
                     Ok(Some(v)) => LauncherUpdate::Available(v),
                     Ok(None) => {
                         if manual {
-                            self.toasts.info("У вас последняя версия лаунчера");
+                            self.toasts.info(crate::core::i18n::t(
+                                "У вас последняя версия лаунчера",
+                                "You have the latest launcher version",
+                            ));
                         }
                         LauncherUpdate::UpToDate
                     }
                     Err(e) => {
                         if manual {
-                            self.toasts.error(format!("Проверка обновлений: {e}"));
+                            self.toasts
+                                .error(crate::tr!("Проверка обновлений: {e}", "Update check: {e}"));
                         }
                         LauncherUpdate::Failed(e)
                     }
@@ -777,8 +829,10 @@ impl App {
             }
             Event::LauncherUpdateApplied(result) => match result {
                 Ok(v) => {
-                    self.toasts
-                        .success(format!("Лаунчер обновлён до {v}. Перезапустите его."));
+                    self.toasts.success(crate::tr!(
+                        "Лаунчер обновлён до {v}. Перезапустите его.",
+                        "Launcher updated to {v}. Restart it."
+                    ));
                     self.launcher_update = LauncherUpdate::Installed(v);
                 }
                 Err(e) => {
@@ -799,11 +853,17 @@ impl App {
             }
             Event::InstanceCreated(result) => match result {
                 Ok(instance) => {
-                    self.toasts
-                        .success(format!("Сборка «{}» создана", instance.name));
+                    self.toasts.success(crate::tr!(
+                        "Сборка «{}» создана",
+                        "Instance \"{}\" created",
+                        instance.name
+                    ));
                     self.add_instance(instance);
                 }
-                Err(e) => self.toasts.error(format!("Не удалось создать сборку: {e}")),
+                Err(e) => self.toasts.error(crate::tr!(
+                    "Не удалось создать сборку: {e}",
+                    "Could not create the instance: {e}"
+                )),
             },
             Event::LoaderVersionsLoaded {
                 loader,
@@ -856,15 +916,31 @@ impl App {
                 state.status = RunStatus::Idle;
                 let killed = std::mem::take(&mut state.kill_requested);
                 let message = match code {
-                    _ if killed && was_preparing => "[B1 Launcher] Запуск отменён".to_string(),
-                    _ if killed => "[B1 Launcher] Игра остановлена".to_string(),
-                    Some(0) | None => "[B1 Launcher] Игра закрыта".to_string(),
-                    Some(code) => format!("[B1 Launcher] Игра завершилась с кодом {code}"),
+                    _ if killed && was_preparing => crate::core::i18n::t(
+                        "[B1 Launcher] Запуск отменён",
+                        "[B1 Launcher] Launch cancelled",
+                    )
+                    .to_string(),
+                    _ if killed => crate::core::i18n::t(
+                        "[B1 Launcher] Игра остановлена",
+                        "[B1 Launcher] Game stopped",
+                    )
+                    .to_string(),
+                    Some(0) | None => crate::core::i18n::t(
+                        "[B1 Launcher] Игра закрыта",
+                        "[B1 Launcher] Game closed",
+                    )
+                    .to_string(),
+                    Some(code) => crate::tr!(
+                        "[B1 Launcher] Игра завершилась с кодом {code}",
+                        "[B1 Launcher] Game exited with code {code}"
+                    ),
                 };
                 state.push_log(message);
                 if let Some(code) = code.filter(|c| *c != 0 && !killed) {
-                    state.last_error = Some(format!(
-                        "Игра завершилась с ошибкой (код {code}). Подробности во вкладке «Логи»."
+                    state.last_error = Some(crate::tr!(
+                        "Игра завершилась с ошибкой (код {code}). Подробности во вкладке «Логи».",
+                        "The game exited with an error (code {code}). See the \"Logs\" tab for details."
                     ));
                     if selected {
                         self.tab = Tab::Logs;
@@ -878,10 +954,15 @@ impl App {
             } => {
                 let state = self.state(&instance_id);
                 state.status = RunStatus::Idle;
-                state.push_log(format!("[B1 Launcher] Ошибка: {message}"));
+                state.push_log(crate::tr!(
+                    "[B1 Launcher] Ошибка: {message}",
+                    "[B1 Launcher] Error: {message}"
+                ));
                 state.last_error = Some(message.clone());
-                self.toasts
-                    .error(format!("Не удалось запустить: {message}"));
+                self.toasts.error(crate::tr!(
+                    "Не удалось запустить: {message}",
+                    "Could not launch: {message}"
+                ));
                 self.restore_window(ctx);
             }
         }

@@ -54,10 +54,12 @@ pub async fn install(
     on_progress: impl Fn(u64, u64) + Send + Sync + 'static,
 ) -> Result<InstalledAssets> {
     let assets_root = paths.assets();
-    let index_ref = version
-        .asset_index
-        .as_ref()
-        .ok_or_else(|| LauncherError::parse(&version.id, "нет assetIndex"))?;
+    let index_ref = version.asset_index.as_ref().ok_or_else(|| {
+        LauncherError::parse(
+            &version.id,
+            crate::core::i18n::t("нет assetIndex", "no assetIndex"),
+        )
+    })?;
     let index_name = index_ref.id.clone();
     let index_path =
         archive::safe_join(&assets_root.join("indexes"), &format!("{index_name}.json"))?;

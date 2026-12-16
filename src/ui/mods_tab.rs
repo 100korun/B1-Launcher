@@ -18,9 +18,12 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
 
     if locked {
         ui.label(
-            RichText::new("Пока игра запущена, моды нельзя менять")
-                .color(theme::WARNING)
-                .size(theme::FONT_SMALL),
+            RichText::new(crate::core::i18n::t(
+                "Пока игра запущена, моды нельзя менять",
+                "Mods can't be changed while the game is running",
+            ))
+            .color(theme::WARNING)
+            .size(theme::FONT_SMALL),
         );
     }
     if let Some(warning) = app.state(id).mods.warning.clone() {
@@ -36,8 +39,14 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
         LoadState::Ready(list) => list.clone(),
         LoadState::Failed(err) => {
             let err = err.clone();
-            if widgets::error_block(ui, &format!("Не удалось прочитать моды: {err}"), true)
-            {
+            if widgets::error_block(
+                ui,
+                &crate::tr!(
+                    "Не удалось прочитать моды: {err}",
+                    "Could not read mods: {err}"
+                ),
+                true,
+            ) {
                 app.reload_mods(id);
             }
             return;
@@ -45,7 +54,13 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
         _ => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Читаю папку mods…").color(theme::TEXT_DIM));
+                ui.label(
+                    RichText::new(crate::core::i18n::t(
+                        "Читаю папку mods…",
+                        "Reading the mods folder…",
+                    ))
+                    .color(theme::TEXT_DIM),
+                );
             });
             return;
         }
@@ -53,11 +68,20 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     if list.is_empty() {
         widgets::empty_state(
             ui,
-            "Модов пока нет",
-            "Найдите и установите моды во вкладке «Каталог»",
+            crate::core::i18n::t("Модов пока нет", "No mods yet"),
+            crate::core::i18n::t(
+                "Найдите и установите моды во вкладке «Каталог»",
+                "Find and install mods in the \"Browse\" tab",
+            ),
         );
         ui.vertical_centered(|ui| {
-            if widgets::primary_button(ui, "Открыть каталог", true).clicked() {
+            if widgets::primary_button(
+                ui,
+                crate::core::i18n::t("Открыть каталог", "Browse mods"),
+                true,
+            )
+            .clicked()
+            {
                 app.tab = Tab::Browse;
             }
         });
@@ -133,22 +157,28 @@ fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
         let filter = &mut app.state(id).mods.filter;
         ui.add(
             egui::TextEdit::singleline(filter)
-                .hint_text("Фильтр по названию")
+                .hint_text(crate::core::i18n::t("Фильтр по названию", "Filter by name"))
                 .desired_width(theme::FILTER_WIDTH),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::button(ui, "Открыть папку").clicked() {
+            if widgets::button(ui, crate::core::i18n::t("Открыть папку", "Open folder")).clicked()
+            {
                 let dir = app.paths.instance_dir(id).join("mods");
                 app.send(Command::OpenPath(dir));
             }
-            if widgets::button(ui, "Обновить список").clicked() {
+            if widgets::button(ui, crate::core::i18n::t("Обновить список", "Refresh list"))
+                .clicked()
+            {
                 app.reload_mods(id);
             }
             if updating {
                 ui.spinner();
-                ui.label(RichText::new("Обновляю…").color(theme::TEXT_DIM));
+                ui.label(
+                    RichText::new(crate::core::i18n::t("Обновляю…", "Updating…"))
+                        .color(theme::TEXT_DIM),
+                );
             } else if n_updates > 0 {
-                let label = format!("Обновить все ({n_updates})");
+                let label = crate::tr!("Обновить все ({n_updates})", "Update all ({n_updates})");
                 if widgets::primary_button(ui, &label, !locked).clicked() {
                     let list = app
                         .state(id)
@@ -165,8 +195,11 @@ fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
             } else if ui
                 .add_enabled(
                     has_list && !updating,
-                    egui::Button::new("Проверить обновления")
-                        .min_size(egui::vec2(0.0, theme::BUTTON_HEIGHT)),
+                    egui::Button::new(crate::core::i18n::t(
+                        "Проверить обновления",
+                        "Check for updates",
+                    ))
+                    .min_size(egui::vec2(0.0, theme::BUTTON_HEIGHT)),
                 )
                 .clicked()
             {
@@ -218,8 +251,12 @@ fn table_header(ui: &mut Ui) {
             theme::TEXT_FAINT,
         );
     };
-    head(ui, cols.name.left(), "МОД");
-    head(ui, cols.version.left(), "ВЕРСИЯ");
+    head(ui, cols.name.left(), crate::core::i18n::t("МОД", "MOD"));
+    head(
+        ui,
+        cols.version.left(),
+        crate::core::i18n::t("ВЕРСИЯ", "VERSION"),
+    );
 }
 
 fn separator(ui: &mut Ui) {
@@ -251,9 +288,9 @@ fn mod_row(
     let mut on = m.local.enabled;
     if widgets::toggle(&mut toggle_ui, &mut on, !disabled)
         .on_hover_text(if m.local.enabled {
-            "Выключить мод"
+            crate::core::i18n::t("Выключить мод", "Disable mod")
         } else {
-            "Включить мод"
+            crate::core::i18n::t("Включить мод", "Enable mod")
         })
         .changed()
     {
@@ -282,7 +319,11 @@ fn mod_row(
                 .truncate(),
             );
             if m.project.is_none() {
-                widgets::badge(ui, "не с Modrinth", theme::TEXT_FAINT);
+                widgets::badge(
+                    ui,
+                    crate::core::i18n::t("не с Modrinth", "not from Modrinth"),
+                    theme::TEXT_FAINT,
+                );
             }
         });
         ui.add(
@@ -316,17 +357,29 @@ fn mod_row(
     }
 
     let mut actions_ui = child(ui, cols.actions, Layout::right_to_left(Align::Center));
-    if widgets::danger_ghost_button(&mut actions_ui, "Удалить", !disabled).clicked() {
+    if widgets::danger_ghost_button(
+        &mut actions_ui,
+        crate::core::i18n::t("Удалить", "Delete"),
+        !disabled,
+    )
+    .clicked()
+    {
         action = Some(Action::Delete(Box::new(m.clone())));
     }
     if let Some(u) = update {
         let hint = match &u.current_version {
-            Some(cur) => format!("Сейчас установлена {cur}"),
-            None => "Скачать новую версию".to_string(),
+            Some(cur) => crate::tr!("Сейчас установлена {cur}", "Currently installed: {cur}"),
+            None => {
+                crate::core::i18n::t("Скачать новую версию", "Download the new version").to_string()
+            }
         };
-        if widgets::primary_button(&mut actions_ui, "Обновить", !disabled)
-            .on_hover_text(hint)
-            .clicked()
+        if widgets::primary_button(
+            &mut actions_ui,
+            crate::core::i18n::t("Обновить", "Update"),
+            !disabled,
+        )
+        .on_hover_text(hint)
+        .clicked()
         {
             action = Some(Action::Update(Box::new(u.clone())));
         }

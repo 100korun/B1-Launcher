@@ -44,8 +44,11 @@ pub async fn ensure_installed(
     req: Request<'_>,
     stage: impl Fn(&str, u64, u64) + Send + Sync + Clone + 'static,
 ) -> Result<VersionJson> {
-    let dir_name = loader::profile_dir_name(req.loader, req.mc, req.version)
-        .ok_or_else(|| LauncherError::Unsupported("у Vanilla нет загрузчика".into()))?;
+    let dir_name = loader::profile_dir_name(req.loader, req.mc, req.version).ok_or_else(|| {
+        LauncherError::Unsupported(
+            crate::core::i18n::t("у Vanilla нет загрузчика", "Vanilla has no mod loader").into(),
+        )
+    })?;
     let dir = safe_join(&paths.versions(), &dir_name)?;
     let json_path = dir.join(format!("{dir_name}.json"));
     if dir.join(MARKER).is_file()
@@ -56,8 +59,11 @@ pub async fn ensure_installed(
     }
 
     // 1. The installer jar.
-    let url = forge::installer_url(req.loader, req.mc, req.version)
-        .ok_or_else(|| LauncherError::Unsupported("неизвестный загрузчик".into()))?;
+    let url = forge::installer_url(req.loader, req.mc, req.version).ok_or_else(|| {
+        LauncherError::Unsupported(
+            crate::core::i18n::t("неизвестный загрузчик", "unknown mod loader").into(),
+        )
+    })?;
     let file_name = url
         .rsplit('/')
         .next()
@@ -65,15 +71,20 @@ pub async fn ensure_installed(
         .to_string();
     let installer = paths.cache().join("installers").join(&file_name);
     stage(
-        &format!("Загрузка установщика {}", req.loader.label()),
+        &crate::tr!(
+            "Загрузка установщика {}",
+            "Downloading the {} installer",
+            req.loader.label()
+        ),
         0,
         1,
     );
     net.download_all(vec![DownloadItem::new(&url, &installer)], |_, _| {})
         .await
         .map_err(|e| match e {
-            LauncherError::Http { status: 404, .. } => LauncherError::Unsupported(format!(
+            LauncherError::Http { status: 404, .. } => LauncherError::Unsupported(crate::tr!(
                 "Установщик {} {} не найден на сервере",
+                "{} {} installer not found on the server",
                 req.loader.label(),
                 req.version
             )),
@@ -102,7 +113,14 @@ pub async fn ensure_installed(
     {
         let stage = stage.clone();
         net.download_all(items, move |done, total| {
-            stage("Загрузка библиотек загрузчика", done, total)
+            stage(
+                crate::core::i18n::t(
+                    "Загрузка библиотек загрузчика",
+                    "Downloading mod loader libraries",
+                ),
+                done,
+                total,
+            )
         })
         .await?;
     }
@@ -126,7 +144,7 @@ pub async fn ensure_installed(
         let total = processors.len() as u64;
         for (i, processor) in processors.into_iter().enumerate() {
             stage(
-                &format!("Установка {}", req.loader.label()),
+                &crate::tr!("Установка {}", "Installing {}", req.loader.label()),
                 i as u64,
                 total,
             );
@@ -200,8 +218,12 @@ struct Plan {
 fn read_installer(installer: &Path, libs_root: &Path, work: &Path) -> Result<Plan> {
     let file = std::fs::File::open(installer).ctx(installer)?;
     let mut zip = zip::ZipArchive::new(file)?;
-    let raw = read_zip_entry(&mut zip, "install_profile.json")?
-        .ok_or_else(|| LauncherError::parse("установщик", "нет install_profile.json"))?;
+    let raw = read_zip_entry(&mut zip, "install_profile.json")?.ok_or_else(|| {
+        LauncherError::parse(
+            crate::core::i18n::t("установщик", "installer"),
+            crate::core::i18n::t("нет install_profile.json", "no install_profile.json"),
+        )
+    })?;
     let profile: Value = serde_json::from_slice(&raw)
         .map_err(|e| LauncherError::parse("install_profile.json", e))?;
 
@@ -217,8 +239,12 @@ fn read_installer(installer: &Path, libs_root: &Path, work: &Path) -> Result<Pla
         .unwrap_or("/version.json")
         .trim_start_matches('/')
         .to_string();
-    let raw = read_zip_entry(&mut zip, &json_name)?
-        .ok_or_else(|| LauncherError::parse("установщик", format!("нет {json_name}")))?;
+    let raw = read_zip_entry(&mut zip, &json_name)?.ok_or_else(|| {
+        LauncherError::parse(
+            crate::core::i18n::t("установщик", "installer"),
+            crate::tr!("нет {json_name}", "no {json_name}"),
+        )
+    })?;
     let version: VersionJson =
         serde_json::from_slice(&raw).map_err(|e| LauncherError::parse(&json_name, e))?;
 
@@ -243,8 +269,12 @@ fn read_installer(installer: &Path, libs_root: &Path, work: &Path) -> Result<Pla
         if extracted.contains_key(&value.client) {
             continue;
         }
-        let bytes = read_zip_entry(&mut zip, inner)?
-            .ok_or_else(|| LauncherError::parse("установщик", format!("нет {inner}")))?;
+        let bytes = read_zip_entry(&mut zip, inner)?.ok_or_else(|| {
+            LauncherError::parse(
+                crate::core::i18n::t("установщик", "installer"),
+                crate::tr!("нет {inner}", "no {inner}"),
+            )
+        })?;
         let target = safe_join(work, inner)?;
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).ctx(parent)?;
@@ -278,12 +308,19 @@ fn read_legacy(
     let file_path = install.get("filePath").and_then(Value::as_str);
     if let (Some(coords), Some(file_path)) = (coords, file_path) {
         let rel = maven_path(coords).ok_or_else(|| {
-            LauncherError::parse("install_profile.json", "некорректный install.path")
+            LauncherError::parse(
+                "install_profile.json",
+                crate::core::i18n::t("некорректный install.path", "invalid install.path"),
+            )
         })?;
         let target = safe_join(libs_root, &rel)?;
         if !target.is_file() {
-            let bytes = read_zip_entry(zip, file_path)?
-                .ok_or_else(|| LauncherError::parse("установщик", format!("нет {file_path}")))?;
+            let bytes = read_zip_entry(zip, file_path)?.ok_or_else(|| {
+                LauncherError::parse(
+                    crate::core::i18n::t("установщик", "installer"),
+                    crate::tr!("нет {file_path}", "no {file_path}"),
+                )
+            })?;
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent).ctx(parent)?;
             }
@@ -351,7 +388,13 @@ fn resolve_data(
 
 fn artifact_path(libs_root: &Path, coords: &str) -> Result<PathBuf> {
     let rel = maven_path(coords).ok_or_else(|| {
-        LauncherError::parse("установщик", format!("некорректный артефакт {coords}"))
+        LauncherError::parse(
+            crate::core::i18n::t("установщик", "installer"),
+            crate::tr!(
+                "некорректный артефакт {coords}",
+                "invalid artifact {coords}"
+            ),
+        )
     })?;
     safe_join(libs_root, &rel)
 }
@@ -375,8 +418,11 @@ fn substitute(arg: &str, ctx: &ProcessorContext) -> Result<String> {
                     Some(value) => out.push_str(value),
                     None => {
                         return Err(LauncherError::parse(
-                            "установщик",
-                            format!("неизвестная переменная {{{key}}}"),
+                            crate::core::i18n::t("установщик", "installer"),
+                            crate::tr!(
+                                "неизвестная переменная {{{key}}}",
+                                "unknown variable {{{key}}}"
+                            ),
                         ));
                     }
                 }
@@ -424,7 +470,13 @@ fn main_class(jar: &Path) -> Result<String> {
         .find_map(|l| l.strip_prefix("Main-Class:"))
         .map(|c| c.trim().to_string())
         .ok_or_else(|| {
-            LauncherError::parse(jar.display().to_string(), "в манифесте нет Main-Class")
+            LauncherError::parse(
+                jar.display().to_string(),
+                crate::core::i18n::t(
+                    "в манифесте нет Main-Class",
+                    "the manifest has no Main-Class",
+                ),
+            )
         })
 }
 
@@ -464,10 +516,12 @@ async fn run_processor(ctx: &ProcessorContext, processor: &Processor) -> Result<
         .stderr(std::process::Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(crate::core::launch::process::CREATE_NO_WINDOW);
-    let output = cmd
-        .output()
-        .await
-        .map_err(|e| LauncherError::io(format!("запуск {}", ctx.java.display()), e))?;
+    let output = cmd.output().await.map_err(|e| {
+        LauncherError::io(
+            crate::tr!("запуск {}", "starting {}", ctx.java.display()),
+            e,
+        )
+    })?;
     if !output.status.success() {
         let log = String::from_utf8_lossy(&output.stderr);
         let log = if log.trim().is_empty() {
@@ -477,8 +531,9 @@ async fn run_processor(ctx: &ProcessorContext, processor: &Processor) -> Result<
         };
         let tail: Vec<&str> = log.lines().rev().take(6).collect();
         let tail: Vec<&str> = tail.into_iter().rev().collect();
-        return Err(LauncherError::Other(format!(
+        return Err(LauncherError::Other(crate::tr!(
             "Шаг установки {} завершился с ошибкой:\n{}",
+            "Install step {} failed:\n{}",
             processor.jar,
             tail.join("\n")
         )));

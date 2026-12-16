@@ -15,10 +15,9 @@ pub const MAX_MEMORY_MB: u32 = 32768;
 /// Memory slider step.
 pub const MEMORY_STEP_MB: u32 = 512;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
-    #[default]
     Ru,
     En,
 }
@@ -51,7 +50,7 @@ impl Default for Settings {
             jvm_args: String::new(),
             data_dir: None,
             check_launcher_updates: true,
-            language: Language::default(),
+            language: crate::core::i18n::system_language(),
             appearance: Appearance::default(),
         }
     }
@@ -87,8 +86,9 @@ impl Config {
                 let backup = path.with_extension("json.bak");
                 std::fs::copy(path, &backup).ctx(&backup)?;
                 Err(LauncherError::parse(
-                    format!(
+                    crate::tr!(
                         "launcher.json повреждён, копия сохранена в {}",
+                        "launcher.json is damaged, a copy was saved to {}",
                         backup.display()
                     ),
                     e,

@@ -110,7 +110,13 @@ pub fn import(paths: &Paths, source: &Path, keep: Option<&str>) -> Result<String
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .filter(|e| IMAGE_EXTENSIONS.contains(&e.as_str()))
         .ok_or_else(|| {
-            LauncherError::Unsupported("Поддерживаются только PNG, JPG и WebP".into())
+            LauncherError::Unsupported(
+                crate::core::i18n::t(
+                    "Поддерживаются только PNG, JPG и WebP",
+                    "Only PNG, JPG and WebP are supported",
+                )
+                .into(),
+            )
         })?;
     // Make sure it decodes before replacing the current background.
     image::open(source).map_err(|e| LauncherError::parse(source.display().to_string(), e))?;
@@ -138,8 +144,9 @@ pub fn import(paths: &Paths, source: &Path, keep: Option<&str>) -> Result<String
 }
 
 fn load_image(path: &Path, blur: u8) -> Result<Rgba> {
-    let mut img = image::open(path)
-        .map_err(|e| LauncherError::parse(format!("фон {}", path.display()), e))?;
+    let mut img = image::open(path).map_err(|e| {
+        LauncherError::parse(crate::tr!("фон {}", "background {}", path.display()), e)
+    })?;
     if img.width() > MAX_WIDTH || img.height() > MAX_HEIGHT {
         img = img.resize(MAX_WIDTH, MAX_HEIGHT, image::imageops::FilterType::Triangle);
     }

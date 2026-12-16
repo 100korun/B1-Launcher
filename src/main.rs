@@ -20,6 +20,7 @@ fn main() -> eframe::Result {
         Ok(config) => (config, None),
         Err(e) => (Config::default(), Some(e.to_string())),
     };
+    core::i18n::set(config.settings.language);
 
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("B1 Launcher")

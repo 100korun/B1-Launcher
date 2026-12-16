@@ -201,7 +201,10 @@ pub async fn load(
         Err(e) => (
             HashMap::new(),
             Vec::new(),
-            Some(format!("Не удалось получить данные с Modrinth: {e}")),
+            Some(crate::tr!(
+                "Не удалось получить данные с Modrinth: {e}",
+                "Could not get data from Modrinth: {e}"
+            )),
         ),
     };
     let projects: HashMap<String, Project> =
@@ -292,17 +295,21 @@ pub async fn install(
                 )
                 .await?;
                 pick_version(versions).ok_or_else(|| {
-                    LauncherError::Unsupported(format!(
+                    LauncherError::Unsupported(crate::tr!(
                         "нет версии мода {project} для Minecraft {} ({})",
+                        "no version of mod {project} for Minecraft {} ({})",
                         instance.mc_version,
                         instance.loader.label()
                     ))
                 })?
             }
         };
-        let file = version
-            .primary_file()
-            .ok_or_else(|| LauncherError::parse(&version.id, "у версии нет файлов"))?;
+        let file = version.primary_file().ok_or_else(|| {
+            LauncherError::parse(
+                &version.id,
+                crate::core::i18n::t("у версии нет файлов", "the version has no files"),
+            )
+        })?;
         check_cdn_url(&file.url)?;
         let dest = mod_destination(&mods, &file.filename)?;
         let item = DownloadItem::new(&file.url, &dest)
@@ -348,8 +355,9 @@ pub fn set_enabled(path: &Path, enabled: bool) -> Result<PathBuf> {
     };
     let target = path.with_file_name(new_name);
     if target.exists() {
-        return Err(LauncherError::Other(format!(
+        return Err(LauncherError::Other(crate::tr!(
             "Файл {} уже существует",
+            "File {} already exists",
             target.display()
         )));
     }

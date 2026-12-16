@@ -98,11 +98,15 @@ pub async fn fetch_versions(net: &Net, loader: Loader, mc: &str) -> Result<Vec<L
     if loader.uses_installer() {
         return super::forge::fetch_versions(net, loader, mc).await;
     }
-    let url = versions_url(loader, mc)
-        .ok_or_else(|| LauncherError::Unsupported("у Vanilla нет загрузчика".into()))?;
+    let url = versions_url(loader, mc).ok_or_else(|| {
+        LauncherError::Unsupported(
+            crate::core::i18n::t("у Vanilla нет загрузчика", "Vanilla has no mod loader").into(),
+        )
+    })?;
     let unsupported = || {
-        LauncherError::Unsupported(format!(
+        LauncherError::Unsupported(crate::tr!(
             "{} пока не поддерживает Minecraft {mc}",
+            "{} does not support Minecraft {mc} yet",
             loader.label()
         ))
     };
@@ -137,10 +141,16 @@ pub async fn fetch_profile(
     mc: &str,
     loader_version: &str,
 ) -> Result<VersionJson> {
-    let url = profile_url(loader, mc, loader_version)
-        .ok_or_else(|| LauncherError::Unsupported("у Vanilla нет загрузчика".into()))?;
-    let cache_name = profile_dir_name(loader, mc, loader_version)
-        .ok_or_else(|| LauncherError::Unsupported("у Vanilla нет загрузчика".into()))?;
+    let url = profile_url(loader, mc, loader_version).ok_or_else(|| {
+        LauncherError::Unsupported(
+            crate::core::i18n::t("у Vanilla нет загрузчика", "Vanilla has no mod loader").into(),
+        )
+    })?;
+    let cache_name = profile_dir_name(loader, mc, loader_version).ok_or_else(|| {
+        LauncherError::Unsupported(
+            crate::core::i18n::t("у Vanilla нет загрузчика", "Vanilla has no mod loader").into(),
+        )
+    })?;
     let cache = crate::core::archive::safe_join(&paths.versions(), &cache_name)?
         .join(format!("{cache_name}.json"));
     let data = match net.get_bytes(&url).await {

@@ -16,7 +16,10 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     ui.horizontal(|ui| {
         let r = ui.add(
             egui::TextEdit::singleline(&mut app.browse.query)
-                .hint_text("Поиск модов на Modrinth")
+                .hint_text(crate::core::i18n::t(
+                    "Поиск модов на Modrinth",
+                    "Search mods on Modrinth",
+                ))
                 .desired_width(theme::DIALOG_WIDTH),
         );
         if r.changed() {
@@ -50,7 +53,11 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
         LoadState::Ready(r) => r.clone(),
         LoadState::Failed(err) => {
             let err = err.clone();
-            if widgets::error_block(ui, &format!("Поиск не удался: {err}"), true) {
+            if widgets::error_block(
+                ui,
+                &crate::tr!("Поиск не удался: {err}", "Search failed: {err}"),
+                true,
+            ) {
                 app.search_mods(id, true);
             }
             return;
@@ -58,13 +65,20 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
         _ => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Поиск…").color(theme::TEXT_DIM));
+                ui.label(
+                    RichText::new(crate::core::i18n::t("Поиск…", "Searching…"))
+                        .color(theme::TEXT_DIM),
+                );
             });
             return;
         }
     };
     if results.hits.is_empty() {
-        widgets::empty_state(ui, "Ничего не найдено", "Попробуйте другой запрос");
+        widgets::empty_state(
+            ui,
+            crate::core::i18n::t("Ничего не найдено", "Nothing found"),
+            crate::core::i18n::t("Попробуйте другой запрос", "Try another query"),
+        );
         return;
     }
 
@@ -114,19 +128,25 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
             let pages = total.div_ceil(PAGE_SIZE).max(1);
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(results.offset > 0, egui::Button::new("← Назад"))
+                    .add_enabled(
+                        results.offset > 0,
+                        egui::Button::new(crate::core::i18n::t("← Назад", "← Back")),
+                    )
                     .clicked()
                 {
                     page = Some(results.offset.saturating_sub(PAGE_SIZE));
                 }
                 ui.label(
-                    RichText::new(format!("Страница {current} из {pages} · найдено {total}"))
-                        .color(theme::TEXT_DIM),
+                    RichText::new(crate::tr!(
+                        "Страница {current} из {pages} · найдено {total}",
+                        "Page {current} of {pages} · {total} found"
+                    ))
+                    .color(theme::TEXT_DIM),
                 );
                 if ui
                     .add_enabled(
                         results.offset + PAGE_SIZE < total,
-                        egui::Button::new("Далее →"),
+                        egui::Button::new(crate::core::i18n::t("Далее →", "Next →")),
                     )
                     .clicked()
                 {
@@ -182,7 +202,10 @@ fn row(ui: &mut Ui, hit: &SearchHit, state: CardState) -> bool {
                             .truncate()
                             .sense(egui::Sense::click()),
                         )
-                        .on_hover_text("Открыть страницу на Modrinth")
+                        .on_hover_text(crate::core::i18n::t(
+                            "Открыть страницу на Modrinth",
+                            "Open the Modrinth page",
+                        ))
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if title.clicked() {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(hit.page_url()));
@@ -190,7 +213,7 @@ fn row(ui: &mut Ui, hit: &SearchHit, state: CardState) -> bool {
                     if !hit.author.is_empty() {
                         ui.add(
                             egui::Label::new(
-                                RichText::new(format!("от {}", hit.author))
+                                RichText::new(crate::tr!("от {}", "by {}", hit.author))
                                     .color(theme::TEXT_FAINT)
                                     .size(theme::FONT_SMALL),
                             )
@@ -204,28 +227,47 @@ fn row(ui: &mut Ui, hit: &SearchHit, state: CardState) -> bool {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             match state {
                 CardState::Available => {
-                    clicked = widgets::primary_button(ui, "Установить", true).clicked();
+                    clicked = widgets::primary_button(
+                        ui,
+                        crate::core::i18n::t("Установить", "Install"),
+                        true,
+                    )
+                    .clicked();
                 }
                 CardState::Installing => {
-                    ui.label(RichText::new("Установка…").color(theme::TEXT_DIM));
+                    ui.label(
+                        RichText::new(crate::core::i18n::t("Установка…", "Installing…"))
+                            .color(theme::TEXT_DIM),
+                    );
                     ui.spinner();
                 }
                 CardState::Installed => {
-                    widgets::done_pill(ui, "Установлен");
+                    widgets::done_pill(ui, crate::core::i18n::t("Установлен", "Installed"));
                 }
                 CardState::Unknown => {
                     ui.spinner();
                 }
                 CardState::Locked => {
-                    widgets::primary_button(ui, "Установить", false)
-                        .on_disabled_hover_text("Закройте игру, чтобы устанавливать моды");
+                    widgets::primary_button(
+                        ui,
+                        crate::core::i18n::t("Установить", "Install"),
+                        false,
+                    )
+                    .on_disabled_hover_text(crate::core::i18n::t(
+                        "Закройте игру, чтобы устанавливать моды",
+                        "Close the game to install mods",
+                    ));
                 }
             }
             ui.add_space(theme::SPACE);
             ui.label(
-                RichText::new(format!("{} загрузок", widgets::format_count(hit.downloads)))
-                    .color(theme::TEXT_FAINT)
-                    .size(theme::FONT_SMALL),
+                RichText::new(crate::tr!(
+                    "{} загрузок",
+                    "{} downloads",
+                    widgets::format_count(hit.downloads)
+                ))
+                .color(theme::TEXT_FAINT)
+                .size(theme::FONT_SMALL),
             );
         });
     });

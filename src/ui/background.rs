@@ -106,7 +106,10 @@ pub fn on_rendered(
         Ok(None) => app.background.texture = None,
         Err(e) => {
             app.background.texture = None;
-            app.toasts.error(format!("Не удалось загрузить фон: {e}"));
+            app.toasts.error(crate::tr!(
+                "Не удалось загрузить фон: {e}",
+                "Could not load the background: {e}"
+            ));
         }
     }
     // Remember failures too, so a broken file is not retried every frame.
@@ -121,7 +124,10 @@ pub fn on_imported(app: &mut App, result: Result<String, String>) {
             a.background = Background::Image { file };
             app.save_config();
         }
-        Err(e) => app.toasts.error(format!("Не удалось установить фон: {e}")),
+        Err(e) => app.toasts.error(crate::tr!(
+            "Не удалось установить фон: {e}",
+            "Could not set the background: {e}"
+        )),
     }
 }
 
@@ -138,21 +144,27 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(
-                            RichText::new("Пользовательский фон окна")
-                                .font(theme::heading(theme::FONT_BODY))
-                                .color(theme::TEXT),
+                            RichText::new(crate::core::i18n::t(
+                                "Пользовательский фон окна",
+                                "Custom window background",
+                            ))
+                            .font(theme::heading(theme::FONT_BODY))
+                            .color(theme::TEXT),
                         );
                         ui.label(
-                            RichText::new("Поддерживаются изображения PNG, JPG и WebP")
-                                .color(theme::TEXT_DIM)
-                                .size(theme::FONT_SMALL),
+                            RichText::new(crate::core::i18n::t(
+                                "Поддерживаются изображения PNG, JPG и WebP",
+                                "PNG, JPG and WebP images are supported",
+                            ))
+                            .color(theme::TEXT_DIM)
+                            .size(theme::FONT_SMALL),
                         );
                     });
                     widgets::right_row(ui, |ui| {
                         let upload = widgets::icon_text_button(
                             ui,
                             widgets::Icon::Upload,
-                            "Загрузить файл",
+                            crate::core::i18n::t("Загрузить файл", "Upload file"),
                             theme::ACCENT_DIM,
                             theme::ACCENT_HOVER,
                             Stroke::new(theme::STROKE, theme::ACCENT_PRESSED),
@@ -177,24 +189,30 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 let image = matches!(a.background, Background::Image { .. });
                 let rows: [SliderSpec; 3] = [
                     (
-                        "Затемнение фона",
-                        "Чтобы текст не сливался",
+                        crate::core::i18n::t("Затемнение фона", "Background dimming"),
+                        crate::core::i18n::t("Чтобы текст не сливался", "Keeps text readable"),
                         &mut a.dim,
                         0..=DIM_MAX,
                         " %",
                         custom,
                     ),
                     (
-                        "Размытие",
-                        "Смягчает мелкие детали картинки",
+                        crate::core::i18n::t("Размытие", "Blur"),
+                        crate::core::i18n::t(
+                            "Смягчает мелкие детали картинки",
+                            "Softens fine details of the image",
+                        ),
                         &mut a.blur,
                         0..=BLUR_MAX,
                         " px",
                         image,
                     ),
                     (
-                        "Плотность панелей",
-                        "Сайдбар, списки и карточки",
+                        crate::core::i18n::t("Плотность панелей", "Panel density"),
+                        crate::core::i18n::t(
+                            "Сайдбар, списки и карточки",
+                            "Sidebar, lists and cards",
+                        ),
                         &mut a.panel_opacity,
                         OPACITY_MIN..=OPACITY_MAX,
                         " %",
@@ -208,9 +226,12 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                 }
                 if !custom {
                     ui.label(
-                        RichText::new("Ползунки работают, когда выбран градиент или своя картинка")
-                            .color(theme::TEXT_FAINT)
-                            .size(theme::FONT_SMALL),
+                        RichText::new(crate::core::i18n::t(
+                            "Ползунки работают, когда выбран градиент или своя картинка",
+                            "The sliders work when the gradient or your own image is selected",
+                        ))
+                        .color(theme::TEXT_FAINT)
+                        .size(theme::FONT_SMALL),
                     );
                 }
             });
@@ -261,8 +282,8 @@ fn presets(app: &mut App, ui: &mut Ui, a: &mut Appearance) -> bool {
         let plain = preset_card(
             ui,
             width,
-            "Стандартный тёмный",
-            "Без фона",
+            crate::core::i18n::t("Стандартный тёмный", "Default dark"),
+            crate::core::i18n::t("Без фона", "No background"),
             a.background == Background::Plain,
             |p, r| {
                 p.rect_filled(r, 0.0, theme::BG);
@@ -274,8 +295,8 @@ fn presets(app: &mut App, ui: &mut Ui, a: &mut Appearance) -> bool {
         let em = preset_card(
             ui,
             width,
-            "Изумрудный градиент",
-            "Встроенный",
+            crate::core::i18n::t("Изумрудный градиент", "Emerald gradient"),
+            crate::core::i18n::t("Встроенный", "Built-in"),
             a.background == Background::Emerald,
             |p, r| {
                 p.image(
@@ -293,12 +314,12 @@ fn presets(app: &mut App, ui: &mut Ui, a: &mut Appearance) -> bool {
         let tag = if a.custom_image.is_some() {
             "PNG / JPG / WebP"
         } else {
-            "Загрузить"
+            crate::core::i18n::t("Загрузить", "Upload")
         };
         let own = preset_card(
             ui,
             width,
-            "Своя картинка",
+            crate::core::i18n::t("Своя картинка", "Your own image"),
             tag,
             is_image,
             |p, r| {

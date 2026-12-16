@@ -53,7 +53,12 @@ pub async fn download_client(
         .downloads
         .as_ref()
         .and_then(|d| d.client.as_ref())
-        .ok_or_else(|| LauncherError::parse(jar_id, "нет ссылки на client.jar"))?;
+        .ok_or_else(|| {
+            LauncherError::parse(
+                jar_id,
+                crate::core::i18n::t("нет ссылки на client.jar", "no client.jar link"),
+            )
+        })?;
     let item = DownloadItem::new(&client.url, &path)
         .sha1(client.sha1.as_deref())
         .size(client.size);

@@ -143,7 +143,11 @@ fn copy_limited(
     if copied > limit {
         let _ = std::fs::remove_file(path);
         return Err(LauncherError::Archive(
-            "архив распаковывается в слишком большой объём".into(),
+            crate::core::i18n::t(
+                "архив распаковывается в слишком большой объём",
+                "the archive unpacks to too much data",
+            )
+            .into(),
         ));
     }
     Ok(copied)

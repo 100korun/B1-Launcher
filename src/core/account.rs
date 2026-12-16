@@ -52,13 +52,16 @@ impl Account {
 
     pub fn kind_label(&self) -> &'static str {
         match self {
-            Self::Offline { .. } => "Офлайн",
+            Self::Offline { .. } => crate::core::i18n::t("Офлайн", "Offline"),
         }
     }
 }
 
 pub fn validation_message() -> &'static str {
-    "Ник: 3–16 символов, только латиница, цифры и _"
+    crate::core::i18n::t(
+        "Ник: 3–16 символов, только латиница, цифры и _",
+        "Nickname: 3–16 characters, Latin letters, digits and _ only",
+    )
 }
 
 /// Matches `^[A-Za-z0-9_]{3,16}$`.

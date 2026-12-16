@@ -97,13 +97,37 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     };
     app.dialog_frames = app.dialog_frames.saturating_add(1);
     let (title, width) = match &dialog {
-        Dialog::NewInstance(f) if f.edit_id.is_some() => ("Версия сборки", theme::DIALOG_WIDE),
-        Dialog::NewInstance(_) => ("Новая сборка", theme::DIALOG_WIDE),
-        Dialog::Settings(_) => ("Настройки лаунчера", theme::DIALOG_WIDE),
-        Dialog::Accounts(_) => ("Ники", theme::DIALOG_WIDTH),
-        Dialog::Versions(_) => ("Скачанные версии Minecraft", theme::DIALOG_WIDE),
-        Dialog::ConfirmDelete { .. } => ("Удаление сборки", theme::DIALOG_WIDTH),
-        Dialog::ConfirmDeleteMod { .. } => ("Удаление мода", theme::DIALOG_WIDTH),
+        Dialog::NewInstance(f) if f.edit_id.is_some() => (
+            crate::core::i18n::t("Версия сборки", "Instance version"),
+            theme::DIALOG_WIDE,
+        ),
+        Dialog::NewInstance(_) => (
+            crate::core::i18n::t("Новая сборка", "New instance"),
+            theme::DIALOG_WIDE,
+        ),
+        Dialog::Settings(_) => (
+            crate::core::i18n::t("Настройки лаунчера", "Launcher settings"),
+            theme::DIALOG_WIDE,
+        ),
+        Dialog::Accounts(_) => (
+            crate::core::i18n::t("Ники", "Nicknames"),
+            theme::DIALOG_WIDTH,
+        ),
+        Dialog::Versions(_) => (
+            crate::core::i18n::t(
+                "Скачанные версии Minecraft",
+                "Downloaded Minecraft versions",
+            ),
+            theme::DIALOG_WIDE,
+        ),
+        Dialog::ConfirmDelete { .. } => (
+            crate::core::i18n::t("Удаление сборки", "Deleting an instance"),
+            theme::DIALOG_WIDTH,
+        ),
+        Dialog::ConfirmDeleteMod { .. } => (
+            crate::core::i18n::t("Удаление мода", "Deleting a mod"),
+            theme::DIALOG_WIDTH,
+        ),
     };
     let modal = egui::Modal::new(egui::Id::unique("dialog"))
         .frame(theme::dialog_frame())
@@ -142,7 +166,7 @@ fn footer(ui: &mut Ui, ok_label: &str, ok_enabled: bool) -> (bool, bool) {
     let mut cancel = false;
     widgets::right_row(ui, |ui| {
         ok = widgets::primary_button(ui, ok_label, ok_enabled).clicked();
-        cancel = widgets::button(ui, "Отмена").clicked();
+        cancel = widgets::button(ui, crate::core::i18n::t("Отмена", "Cancel")).clicked();
     });
     (ok, cancel)
 }
@@ -153,23 +177,25 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
         .spacing([theme::SPACE_LG, theme::SPACE])
         .show(ui, |ui| {
             if form.edit_id.is_none() {
-                ui.label("Название");
+                ui.label(crate::core::i18n::t("Название", "Name"));
                 ui.add(
                     egui::TextEdit::singleline(&mut form.name)
-                        .hint_text(form.version.clone().unwrap_or_else(|| "Моя сборка".into()))
+                        .hint_text(form.version.clone().unwrap_or_else(|| {
+                            crate::core::i18n::t("Моя сборка", "My instance").into()
+                        }))
                         .desired_width(theme::FIELD_WIDTH)
                         .char_limit(48),
                 );
                 ui.end_row();
             }
 
-            ui.label("Версия");
+            ui.label(crate::core::i18n::t("Версия", "Version"));
             ui.vertical(|ui| {
                 version_picker(app, ui, form);
             });
             ui.end_row();
 
-            ui.label("Загрузчик");
+            ui.label(crate::core::i18n::t("Загрузчик", "Mod loader"));
             ui.horizontal(|ui| {
                 for loader in Loader::ALL {
                     if ui
@@ -183,7 +209,7 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
             ui.end_row();
 
             if form.loader.supports_mods() {
-                ui.label(format!("Версия {}", form.loader.label()));
+                ui.label(crate::tr!("Версия {}", "{} version", form.loader.label()));
                 ui.vertical(|ui| loader_picker(app, ui, form));
                 ui.end_row();
             }
@@ -199,15 +225,15 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
     if form.edit_id.is_some() {
         ui.add_space(theme::SPACE_SM);
         ui.label(
-            RichText::new("После смены версии проверьте обновления модов: старые версии модов могут не подойти.")
+            RichText::new(crate::core::i18n::t("После смены версии проверьте обновления модов: старые версии модов могут не подойти.", "After changing the version, check for mod updates: old mod versions may not work."))
                 .color(theme::TEXT_FAINT)
                 .size(theme::FONT_SMALL),
         );
     }
     let ok_label = if form.edit_id.is_some() {
-        "Сохранить"
+        crate::core::i18n::t("Сохранить", "Save")
     } else {
-        "Создать"
+        crate::core::i18n::t("Создать", "Create")
     };
     let (ok, cancel) = footer(ui, ok_label, ready);
     if cancel {
@@ -219,7 +245,8 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
             .get(&id)
             .is_some_and(crate::app::InstanceState::is_busy)
         {
-            form.error = Some("Сначала закройте игру".into());
+            form.error =
+                Some(crate::core::i18n::t("Сначала закройте игру", "Close the game first").into());
             return Outcome::Keep;
         }
         if let Some(inst) = app.config.instance_mut(&id) {
@@ -240,7 +267,10 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
         app.state(&id).mods = crate::app::ModsState::default();
         app.browse.sent = None;
         app.save_config();
-        app.toasts.success("Версия сборки изменена");
+        app.toasts.success(crate::core::i18n::t(
+            "Версия сборки изменена",
+            "Instance version changed",
+        ));
         return Outcome::Close;
     }
     if ok && let Some(version) = form.version.clone() {
@@ -266,7 +296,13 @@ fn new_instance(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) -> Outco
 
 fn loader_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
     let Some(mc) = form.version.clone() else {
-        ui.label(RichText::new("Сначала выберите версию Minecraft").color(theme::TEXT_FAINT));
+        ui.label(
+            RichText::new(crate::core::i18n::t(
+                "Сначала выберите версию Minecraft",
+                "Choose a Minecraft version first",
+            ))
+            .color(theme::TEXT_FAINT),
+        );
         return;
     };
     match app.loader_versions(form.loader, &mc).clone() {
@@ -289,7 +325,7 @@ fn loader_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
                         let label = if v.stable {
                             v.version.clone()
                         } else {
-                            format!("{} (тест)", v.version)
+                            crate::tr!("{} (тест)", "{} (test)", v.version)
                         };
                         ui.selectable_value(
                             &mut form.loader_version,
@@ -309,7 +345,13 @@ fn loader_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
             form.loader_version = None;
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Загрузка версий…").color(theme::TEXT_DIM));
+                ui.label(
+                    RichText::new(crate::core::i18n::t(
+                        "Загрузка версий…",
+                        "Loading versions…",
+                    ))
+                    .color(theme::TEXT_DIM),
+                );
             });
         }
     }
@@ -342,14 +384,20 @@ fn version_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
                 });
             ui.checkbox(
                 &mut form.show_snapshots,
-                "Показывать снапшоты и старые версии",
+                crate::core::i18n::t(
+                    "Показывать снапшоты и старые версии",
+                    "Show snapshots and old versions",
+                ),
             );
         }
         crate::app::LoadState::Failed(err) => {
             let err = err.clone();
             if widgets::error_block(
                 ui,
-                &format!("Не удалось загрузить список версий: {err}"),
+                &crate::tr!(
+                    "Не удалось загрузить список версий: {err}",
+                    "Could not load the version list: {err}"
+                ),
                 true,
             ) {
                 app.ensure_manifest();
@@ -358,7 +406,13 @@ fn version_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
         _ => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Загрузка списка версий…").color(theme::TEXT_DIM));
+                ui.label(
+                    RichText::new(crate::core::i18n::t(
+                        "Загрузка списка версий…",
+                        "Loading the version list…",
+                    ))
+                    .color(theme::TEXT_DIM),
+                );
             });
         }
     }
@@ -367,8 +421,16 @@ fn version_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
 fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
     use crate::app::SettingsTab;
     let items = [
-        (SettingsTab::General, "Основные", None),
-        (SettingsTab::Appearance, "Оформление", None),
+        (
+            SettingsTab::General,
+            crate::core::i18n::t("Основные", "General"),
+            None,
+        ),
+        (
+            SettingsTab::Appearance,
+            crate::core::i18n::t("Оформление", "Appearance"),
+            None,
+        ),
     ];
     widgets::tab_bar(ui, &items, &mut app.settings_tab, 0.0);
     ui.add_space(theme::SPACE);
@@ -377,12 +439,15 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
         ui.add_space(theme::SPACE);
         let mut close = false;
         widgets::right_row(ui, |ui| {
-            close = widgets::button(ui, "Готово").clicked();
+            close = widgets::button(ui, crate::core::i18n::t("Готово", "Done")).clicked();
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.label(
-                    RichText::new("Оформление применяется сразу")
-                        .color(theme::TEXT_FAINT)
-                        .size(theme::FONT_SMALL),
+                    RichText::new(crate::core::i18n::t(
+                        "Оформление применяется сразу",
+                        "Appearance changes apply immediately",
+                    ))
+                    .color(theme::TEXT_FAINT)
+                    .size(theme::FONT_SMALL),
                 );
             });
         });
@@ -392,11 +457,19 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
         .num_columns(2)
         .spacing([theme::SPACE_LG, theme::SPACE])
         .show(ui, |ui| {
-            ui.label("Память (RAM)");
+            ui.label("Язык / Language");
+            ui.horizontal(|ui| {
+                use crate::core::config::Language;
+                ui.selectable_value(&mut s.language, Language::En, "English");
+                ui.selectable_value(&mut s.language, Language::Ru, "Русский");
+            });
+            ui.end_row();
+
+            ui.label(crate::core::i18n::t("Память (RAM)", "Memory (RAM)"));
             ui.add(
                 egui::Slider::new(&mut s.memory_mb, MIN_MEMORY_MB..=app.max_memory_mb)
                     .step_by(f64::from(MEMORY_STEP_MB))
-                    .suffix(" МБ"),
+                    .suffix(crate::core::i18n::t(" МБ", " MB")),
             );
             ui.end_row();
 
@@ -404,7 +477,13 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
             ui.vertical(|ui| {
                 let mut auto = s.java_path.is_none();
                 if ui
-                    .checkbox(&mut auto, "Скачивать нужную версию автоматически")
+                    .checkbox(
+                        &mut auto,
+                        crate::core::i18n::t(
+                            "Скачивать нужную версию автоматически",
+                            "Download the right version automatically",
+                        ),
+                    )
                     .changed()
                 {
                     s.java_path = if auto { None } else { Some(String::new()) };
@@ -414,10 +493,14 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(path)
-                                .hint_text("путь к javaw.exe / java")
+                                .hint_text(crate::core::i18n::t(
+                                    "путь к javaw.exe / java",
+                                    "path to javaw.exe / java",
+                                ))
                                 .desired_width(theme::FIELD_WIDTH_WITH_BUTTON),
                         );
-                        browse = widgets::button(ui, "Обзор…").clicked();
+                        browse = widgets::button(ui, crate::core::i18n::t("Обзор…", "Browse…"))
+                            .clicked();
                     });
                 }
                 if browse {
@@ -426,29 +509,42 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
             });
             ui.end_row();
 
-            ui.label("Аргументы JVM");
+            ui.label(crate::core::i18n::t("Аргументы JVM", "JVM arguments"));
             ui.add(
                 egui::TextEdit::singleline(&mut s.jvm_args)
-                    .hint_text("для всех сборок")
+                    .hint_text(crate::core::i18n::t("для всех сборок", "for all instances"))
                     .desired_width(theme::FIELD_WIDTH_WIDE),
             );
             ui.end_row();
 
-            ui.label("Версии");
-            ui.checkbox(&mut s.show_snapshots, "Показывать снапшоты");
+            ui.label(crate::core::i18n::t("Версии", "Versions"));
+            ui.checkbox(
+                &mut s.show_snapshots,
+                crate::core::i18n::t("Показывать снапшоты", "Show snapshots"),
+            );
             ui.end_row();
 
-            ui.label("При запуске игры");
-            ui.checkbox(&mut s.hide_on_launch, "Сворачивать лаунчер");
+            ui.label(crate::core::i18n::t(
+                "При запуске игры",
+                "When the game starts",
+            ));
+            ui.checkbox(
+                &mut s.hide_on_launch,
+                crate::core::i18n::t("Сворачивать лаунчер", "Minimise the launcher"),
+            );
             ui.end_row();
 
-            ui.label("Обновления");
+            ui.label(crate::core::i18n::t("Обновления", "Updates"));
             ui.vertical(|ui| {
-                ui.checkbox(&mut s.check_launcher_updates, "Проверять при запуске");
+                ui.checkbox(
+                    &mut s.check_launcher_updates,
+                    crate::core::i18n::t("Проверять при запуске", "Check on startup"),
+                );
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(format!(
+                        RichText::new(crate::tr!(
                             "Версия {}",
+                            "Version {}",
                             crate::core::updater::current_version()
                         ))
                         .color(theme::TEXT_DIM),
@@ -458,7 +554,7 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
                             ui.spinner();
                         }
                         crate::app::LauncherUpdate::Available(v) => {
-                            let label = format!("Обновить до {v}");
+                            let label = crate::tr!("Обновить до {v}", "Update to {v}");
                             if ui.small_button(label).clicked() {
                                 app.apply_launcher_update();
                             }
@@ -468,12 +564,20 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
                         }
                         crate::app::LauncherUpdate::Installed(v) => {
                             ui.label(
-                                RichText::new(format!("{v} установлена, перезапустите"))
-                                    .color(theme::ACCENT),
+                                RichText::new(crate::tr!(
+                                    "{v} установлена, перезапустите",
+                                    "{v} installed, restart"
+                                ))
+                                .color(theme::ACCENT),
                             );
                         }
                         _ => {
-                            if ui.small_button("Проверить обновления").clicked()
+                            if ui
+                                .small_button(crate::core::i18n::t(
+                                    "Проверить обновления",
+                                    "Check for updates",
+                                ))
+                                .clicked()
                             {
                                 app.check_launcher_update(true);
                             }
@@ -486,17 +590,32 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
 
     ui.add_space(theme::SPACE_SM);
     ui.label(
-        RichText::new(format!("Данные лаунчера: {}", app.paths.data_dir.display()))
-            .color(theme::TEXT_FAINT)
-            .size(theme::FONT_SMALL),
+        RichText::new(crate::tr!(
+            "Данные лаунчера: {}",
+            "Launcher data: {}",
+            app.paths.data_dir.display()
+        ))
+        .color(theme::TEXT_FAINT)
+        .size(theme::FONT_SMALL),
     );
     let mut open_versions = false;
     ui.horizontal(|ui| {
-        if ui.link("Открыть папку лаунчера").clicked() {
+        if ui
+            .link(crate::core::i18n::t(
+                "Открыть папку лаунчера",
+                "Open the launcher folder",
+            ))
+            .clicked()
+        {
             let dir = app.paths.data_dir.clone();
             app.send(crate::core::tasks::Command::OpenPath(dir));
         }
-        open_versions = ui.link("Скачанные версии Minecraft").clicked();
+        open_versions = ui
+            .link(crate::core::i18n::t(
+                "Скачанные версии Minecraft",
+                "Downloaded Minecraft versions",
+            ))
+            .clicked();
     });
     if open_versions {
         app.stored_versions = crate::app::LoadState::Loading;
@@ -505,7 +624,7 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
         return Outcome::Close;
     }
 
-    let (ok, cancel) = footer(ui, "Сохранить", true);
+    let (ok, cancel) = footer(ui, crate::core::i18n::t("Сохранить", "Save"), true);
     if cancel {
         return Outcome::Close;
     }
@@ -517,6 +636,7 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
         let appearance = app.config.settings.appearance.clone();
         app.config.settings = s.clone();
         app.config.settings.appearance = appearance;
+        crate::core::i18n::set(app.config.settings.language);
         app.save_config();
         app.toasts.success("Настройки сохранены");
         return Outcome::Close;

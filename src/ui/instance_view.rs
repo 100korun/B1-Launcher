@@ -9,8 +9,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(instance) = app.selected_instance().cloned() else {
         widgets::empty_state(
             ui,
-            "Добро пожаловать в B1 Launcher",
-            "Создайте сборку кнопкой «+» слева",
+            crate::core::i18n::t("Добро пожаловать в B1 Launcher", "Welcome to B1 Launcher"),
+            crate::core::i18n::t(
+                "Создайте сборку кнопкой «+» слева",
+                "Create an instance with the \"+\" button on the left",
+            ),
         );
         return;
     };
@@ -49,9 +52,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     if status == RunStatus::Idle {
                         let played = match instance.last_played {
                             Some(ts) => {
-                                format!("Последний запуск: {}", widgets::format_when(ts))
+                                crate::tr!(
+                                    "Последний запуск: {}",
+                                    "Last played: {}",
+                                    widgets::format_when(ts)
+                                )
                             }
-                            None => "Ещё не запускалась".into(),
+                            None => {
+                                crate::core::i18n::t("Ещё не запускалась", "Never played").into()
+                            }
                         };
                         ui.label(
                             RichText::new(played)
@@ -71,7 +80,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     if widgets::big_button(
                         ui,
                         play,
-                        "Играть",
+                        crate::core::i18n::t("Играть", "Play"),
                         theme::ACCENT,
                         theme::ON_ACCENT,
                         true,
@@ -84,9 +93,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 RunStatus::Preparing { .. } => {
                     let cancelling = app.state(&id).kill_requested;
                     let label = if cancelling {
-                        "Отмена…"
+                        crate::core::i18n::t("Отмена…", "Cancelling…")
                     } else {
-                        "Отменить"
+                        crate::core::i18n::t("Отменить", "Cancel")
                     };
                     if widgets::big_button(
                         ui,
@@ -96,23 +105,39 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         theme::TEXT,
                         !cancelling,
                     )
-                    .on_hover_text("Остановить подготовку к запуску")
+                    .on_hover_text(crate::core::i18n::t(
+                        "Остановить подготовку к запуску",
+                        "Stop preparing the launch",
+                    ))
                     .clicked()
                     {
                         app.kill(&id);
                     }
                 }
                 RunStatus::Running => {
-                    if widgets::big_button(ui, None, "Остановить", theme::DANGER, theme::TEXT, true)
-                        .on_hover_text("Принудительно закрыть игру")
-                        .clicked()
+                    if widgets::big_button(
+                        ui,
+                        None,
+                        crate::core::i18n::t("Остановить", "Stop"),
+                        theme::DANGER,
+                        theme::TEXT,
+                        true,
+                    )
+                    .on_hover_text(crate::core::i18n::t(
+                        "Принудительно закрыть игру",
+                        "Force close the game",
+                    ))
+                    .clicked()
                     {
                         app.kill(&id);
                     }
                 }
             }
             if widgets::icon_button(ui, widgets::Icon::Folder)
-                .on_hover_text("Открыть папку сборки")
+                .on_hover_text(crate::core::i18n::t(
+                    "Открыть папку сборки",
+                    "Open the instance folder",
+                ))
                 .clicked()
             {
                 let dir = app.paths.instance_dir(&id);
@@ -147,12 +172,16 @@ fn progress(ui: &mut Ui, status: &RunStatus, speed: Option<f64>) {
                 0.0
             };
             let text = if *total > 1 {
-                let mut text = format!("{stage}: {done} из {total} МБ");
+                let mut text = crate::tr!(
+                    "{stage}: {done} из {total} МБ",
+                    "{stage}: {done} of {total} MB"
+                );
                 if let Some(speed) = speed.filter(|s| *s > 0.0) {
                     let left = (total.saturating_sub(*done)) as f64 / speed;
-                    text.push_str(&format!(
+                    text.push_str(&crate::tr!(
                         " · {} МБ/с · осталось {}",
-                        format!("{speed:.1}").replace('.', ","),
+                        " · {} MB/s · {} left",
+                        format!("{speed:.1}").replace('.', crate::core::i18n::t(",", ".")),
                         format_eta(left)
                     ));
                 }
@@ -173,7 +202,10 @@ fn progress(ui: &mut Ui, status: &RunStatus, speed: Option<f64>) {
             );
         }
         RunStatus::Running => {
-            ui.label(RichText::new("● Игра запущена").color(theme::ACCENT));
+            ui.label(
+                RichText::new(crate::core::i18n::t("● Игра запущена", "● Game running"))
+                    .color(theme::ACCENT),
+            );
         }
         RunStatus::Idle => {}
     }
@@ -183,20 +215,33 @@ fn progress(ui: &mut Ui, status: &RunStatus, speed: Option<f64>) {
 fn format_eta(secs: f64) -> String {
     let secs = secs.max(1.0).round() as u64;
     match secs {
-        0..=59 => format!("~{secs} сек"),
-        60..=3599 => format!("~{} мин", secs.div_ceil(60)),
-        _ => format!("~{} ч {} мин", secs / 3600, (secs % 3600) / 60),
+        0..=59 => crate::tr!("~{secs} сек", "~{secs} s"),
+        60..=3599 => crate::tr!("~{} мин", "~{} min", secs.div_ceil(60)),
+        _ => crate::tr!(
+            "~{} ч {} мин",
+            "~{} h {} min",
+            secs / 3600,
+            (secs % 3600) / 60
+        ),
     }
 }
 
 fn tabs(app: &mut App, ui: &mut Ui, mods: bool, mod_count: Option<usize>) {
     let mut items = Vec::new();
     if mods {
-        items.push((Tab::Mods, "Моды", mod_count.filter(|n| *n > 0)));
-        items.push((Tab::Browse, "Каталог", None));
+        items.push((
+            Tab::Mods,
+            crate::core::i18n::t("Моды", "Mods"),
+            mod_count.filter(|n| *n > 0),
+        ));
+        items.push((Tab::Browse, crate::core::i18n::t("Каталог", "Browse"), None));
     }
-    items.push((Tab::Settings, "Настройки сборки", None));
-    items.push((Tab::Logs, "Логи", None));
+    items.push((
+        Tab::Settings,
+        crate::core::i18n::t("Настройки сборки", "Instance settings"),
+        None,
+    ));
+    items.push((Tab::Logs, crate::core::i18n::t("Логи", "Logs"), None));
     if !items.iter().any(|(t, _, _)| *t == app.tab) {
         app.tab = Tab::Logs;
     }

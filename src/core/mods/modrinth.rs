@@ -153,11 +153,11 @@ impl SortIndex {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Relevance => "По релевантности",
-            Self::Downloads => "По загрузкам",
-            Self::Follows => "По подпискам",
-            Self::Updated => "Недавно обновлённые",
-            Self::Newest => "Новые",
+            Self::Relevance => crate::core::i18n::t("По релевантности", "Relevance"),
+            Self::Downloads => crate::core::i18n::t("По загрузкам", "Downloads"),
+            Self::Follows => crate::core::i18n::t("По подпискам", "Follows"),
+            Self::Updated => crate::core::i18n::t("Недавно обновлённые", "Recently updated"),
+            Self::Newest => crate::core::i18n::t("Новые", "Newest"),
         }
     }
 }

@@ -1,56 +1,88 @@
-//! Error type shared by the whole core. Messages are user-facing (Russian).
+//! Error type shared by the whole core. Messages are user-facing, in the
+//! current UI language.
 
 use std::path::Path;
 
 pub type Result<T, E = LauncherError> = std::result::Result<T, E>;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum LauncherError {
-    #[error("Ошибка сети: {0}")]
     Network(String),
-
-    #[error("Сервер вернул ошибку {status} для {url}")]
-    Http { status: u16, url: String },
-
-    #[error("Ошибка файловой системы ({context}): {source}")]
+    Http {
+        status: u16,
+        url: String,
+    },
     Io {
         context: String,
-        #[source]
         source: std::io::Error,
     },
-
-    #[error("Некорректные данные ({context}): {message}")]
-    Parse { context: String, message: String },
-
-    #[error("Файл {0} повреждён: контрольная сумма не совпадает")]
+    Parse {
+        context: String,
+        message: String,
+    },
     HashMismatch(String),
-
-    #[error("Небезопасный путь в архиве: {0}")]
     UnsafePath(String),
-
-    #[error("Запрещённый адрес загрузки: {0}")]
     ForbiddenUrl(String),
-
-    #[error("Версия {0} не найдена")]
     VersionNotFound(String),
-
-    #[error("Некорректный ник: допускаются 3–16 символов A–Z, a–z, 0–9 и _")]
     InvalidNickname,
-
-    #[error("{0}")]
     Unsupported(String),
-
-    #[error("Ошибка архива: {0}")]
     Archive(String),
-
-    #[error("Java не найдена: {0}")]
     JavaNotFound(String),
-
-    #[error("Операция отменена")]
     Cancelled,
-
-    #[error("{0}")]
     Other(String),
+}
+
+impl std::fmt::Display for LauncherError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Self::Network(e) => crate::tr!("Ошибка сети: {e}", "Network error: {e}"),
+            Self::Http { status, url } => crate::tr!(
+                "Сервер вернул ошибку {status} для {url}",
+                "The server returned error {status} for {url}"
+            ),
+            Self::Io { context, source } => crate::tr!(
+                "Ошибка файловой системы ({context}): {source}",
+                "File system error ({context}): {source}"
+            ),
+            Self::Parse { context, message } => crate::tr!(
+                "Некорректные данные ({context}): {message}",
+                "Invalid data ({context}): {message}"
+            ),
+            Self::HashMismatch(file) => crate::tr!(
+                "Файл {file} повреждён: контрольная сумма не совпадает",
+                "File {file} is damaged: checksum mismatch"
+            ),
+            Self::UnsafePath(path) => crate::tr!(
+                "Небезопасный путь в архиве: {path}",
+                "Unsafe path in archive: {path}"
+            ),
+            Self::ForbiddenUrl(url) => crate::tr!(
+                "Запрещённый адрес загрузки: {url}",
+                "Forbidden download address: {url}"
+            ),
+            Self::VersionNotFound(v) => {
+                crate::tr!("Версия {v} не найдена", "Version {v} not found")
+            }
+            Self::InvalidNickname => crate::tr!(
+                "Некорректный ник: допускаются 3–16 символов A–Z, a–z, 0–9 и _",
+                "Invalid nickname: use 3–16 characters A–Z, a–z, 0–9 and _"
+            ),
+            Self::Unsupported(text) | Self::Other(text) => text.clone(),
+            Self::Archive(e) => crate::tr!("Ошибка архива: {e}", "Archive error: {e}"),
+            Self::JavaNotFound(e) => crate::tr!("Java не найдена: {e}", "Java not found: {e}"),
+            Self::Cancelled => crate::tr!("Операция отменена", "Operation cancelled"),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for LauncherError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            _ => None,
+        }
+    }
 }
 
 impl LauncherError {
@@ -78,13 +110,13 @@ impl From<reqwest::Error> for LauncherError {
             };
         }
         let kind = if err.is_timeout() {
-            "превышено время ожидания"
+            crate::core::i18n::t("превышено время ожидания", "timed out")
         } else if err.is_connect() {
-            "не удалось подключиться"
+            crate::core::i18n::t("не удалось подключиться", "could not connect")
         } else if err.is_decode() || err.is_body() {
-            "ошибка чтения ответа"
+            crate::core::i18n::t("ошибка чтения ответа", "error reading the response")
         } else {
-            "ошибка запроса"
+            crate::core::i18n::t("ошибка запроса", "request error")
         };
         let url = err.url().map(|u| u.to_string()).unwrap_or_default();
         Self::Network(format!("{kind} ({url})"))

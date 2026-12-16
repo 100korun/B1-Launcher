@@ -466,7 +466,7 @@ pub fn error_block(ui: &mut Ui, message: &str, retry: bool) -> bool {
         });
         if retry {
             ui.add_space(theme::SPACE_XS);
-            clicked = button(ui, "Повторить").clicked();
+            clicked = button(ui, crate::core::i18n::t("Повторить", "Retry")).clicked();
         }
     });
     clicked
@@ -490,8 +490,10 @@ pub fn empty_state(ui: &mut Ui, title: &str, subtitle: &str) {
 pub fn format_count(n: u64) -> String {
     match n {
         0..=999 => n.to_string(),
-        1_000..=999_999 => format!("{:.1} тыс.", n as f64 / 1_000.0).replace('.', ","),
-        _ => format!("{:.1} млн", n as f64 / 1_000_000.0).replace('.', ","),
+        1_000..=999_999 => crate::tr!("{:.1} тыс.", "{:.1}K", n as f64 / 1_000.0)
+            .replace('.', crate::core::i18n::t(",", ".")),
+        _ => crate::tr!("{:.1} млн", "{:.1}M", n as f64 / 1_000_000.0)
+            .replace('.', crate::core::i18n::t(",", ".")),
     }
 }
 
@@ -585,7 +587,10 @@ impl Toasts {
                         })
                         .response
                         .interact(Sense::click())
-                        .on_hover_text("Нажмите, чтобы закрыть");
+                        .on_hover_text(crate::core::i18n::t(
+                            "Нажмите, чтобы закрыть",
+                            "Click to close",
+                        ));
                     if resp.clicked() {
                         dismissed = Some(i);
                     }
@@ -869,9 +874,9 @@ pub fn format_when(unix: u64) -> String {
     let today = time::OffsetDateTime::now_utc().to_offset(offset).date();
     let clock = format!("{:02}:{:02}", at.hour(), at.minute());
     if at.date() == today {
-        format!("сегодня, {clock}")
+        crate::tr!("сегодня, {clock}", "today, {clock}")
     } else if today.previous_day() == Some(at.date()) {
-        format!("вчера, {clock}")
+        crate::tr!("вчера, {clock}", "yesterday, {clock}")
     } else {
         format!("{:02}.{:02}.{}", at.day(), u8::from(at.month()), at.year())
     }
@@ -881,9 +886,9 @@ pub fn format_when(unix: u64) -> String {
 pub fn format_megabytes(bytes: u64) -> String {
     let mb = bytes as f64 / (1024.0 * 1024.0);
     if mb >= 1024.0 {
-        format!("{:.1} ГБ", mb / 1024.0).replace('.', ",")
+        crate::tr!("{:.1} ГБ", "{:.1} GB", mb / 1024.0).replace('.', crate::core::i18n::t(",", "."))
     } else {
-        format!("{mb:.1} МБ").replace('.', ",")
+        crate::tr!("{mb:.1} МБ", "{mb:.1} MB").replace('.', crate::core::i18n::t(",", "."))
     }
 }
 

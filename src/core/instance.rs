@@ -172,7 +172,11 @@ pub fn reserve_dir(
         }
     }
     Err(LauncherError::Other(
-        "Не удалось подобрать имя папки для сборки".into(),
+        crate::core::i18n::t(
+            "Не удалось подобрать имя папки для сборки",
+            "Could not pick a folder name for the instance",
+        )
+        .into(),
     ))
 }
 
@@ -205,13 +209,18 @@ pub fn rename_dir(
         }
         return match std::fs::rename(&source, &target) {
             Ok(()) => Ok(id),
-            Err(e) => Err(LauncherError::Other(format!(
-                "Не удалось переименовать папку сборки (возможно, она открыта в другой программе): {e}"
+            Err(e) => Err(LauncherError::Other(crate::tr!(
+                "Не удалось переименовать папку сборки (возможно, она открыта в другой программе): {e}",
+                "Could not rename the instance folder (it may be open in another program): {e}"
             ))),
         };
     }
     Err(LauncherError::Other(
-        "Не удалось подобрать имя папки для сборки".into(),
+        crate::core::i18n::t(
+            "Не удалось подобрать имя папки для сборки",
+            "Could not pick a folder name for the instance",
+        )
+        .into(),
     ))
 }
 

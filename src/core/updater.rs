@@ -25,7 +25,12 @@ fn updater() -> Result<self_update::backends::github::Update> {
         .show_output(false)
         .no_confirm(true)
         .build()
-        .map_err(|e| LauncherError::Other(format!("Обновление лаунчера: {e}")))
+        .map_err(|e| {
+            LauncherError::Other(crate::tr!(
+                "Обновление лаунчера: {e}",
+                "Launcher update: {e}"
+            ))
+        })
 }
 
 /// Returns the newest released version if it is newer than this build.
@@ -35,7 +40,7 @@ pub async fn check() -> Result<Option<String>> {
             let text = e.to_string();
             if text.contains("404") {
                 LauncherError::Other(
-                    "релизы на GitHub не найдены (репозиторий закрыт или релизов ещё нет)".into(),
+                    crate::core::i18n::t("релизы на GitHub не найдены (репозиторий закрыт или релизов ещё нет)", "no releases found on GitHub (the repository is private or has no releases yet)").into(),
                 )
             } else {
                 LauncherError::Network(format!("GitHub Releases: {text}"))
@@ -50,9 +55,12 @@ pub async fn check() -> Result<Option<String>> {
 /// Returns the installed version.
 pub async fn apply() -> Result<String> {
     net::run_blocking(|| {
-        let status = updater()?
-            .update()
-            .map_err(|e| LauncherError::Other(format!("Не удалось обновить лаунчер: {e}")))?;
+        let status = updater()?.update().map_err(|e| {
+            LauncherError::Other(crate::tr!(
+                "Не удалось обновить лаунчер: {e}",
+                "Could not update the launcher: {e}"
+            ))
+        })?;
         Ok(status.version().to_string())
     })
     .await
@@ -60,7 +68,9 @@ pub async fn apply() -> Result<String> {
 
 /// Starts a fresh copy of the launcher (after an update).
 pub fn restart() -> Result<()> {
-    let exe = std::env::current_exe().map_err(|e| LauncherError::io("путь к лаунчеру", e))?;
+    let exe = std::env::current_exe().map_err(|e| {
+        LauncherError::io(crate::core::i18n::t("путь к лаунчеру", "launcher path"), e)
+    })?;
     std::process::Command::new(&exe)
         .spawn()
         .map_err(|e| LauncherError::io(exe.display().to_string(), e))?;
