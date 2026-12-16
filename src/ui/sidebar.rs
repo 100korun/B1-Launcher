@@ -94,6 +94,8 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
     let mut clicked = None;
     let mut start_rename = None;
     let mut finish_rename = None;
+    let mut open_dir = None;
+    let mut delete_request = None;
     let mut renaming = app.renaming.take();
     for inst in &app.config.instances {
         let is_selected = selected.as_deref() == Some(inst.id.as_str());
@@ -191,6 +193,16 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
                 start_rename = Some((inst.id.clone(), inst.name.clone()));
                 ui.close();
             }
+            if ui.button("Открыть папку").clicked() {
+                open_dir = Some(inst.id.clone());
+                ui.close();
+            }
+            ui.separator();
+            let delete = egui::Button::new(RichText::new("Удалить…").color(theme::DANGER));
+            if ui.add(delete).clicked() {
+                delete_request = Some((inst.id.clone(), inst.name.clone()));
+                ui.close();
+            }
         });
         ui.add_space(theme::SPACE_XS / 2.0);
     }
@@ -202,6 +214,13 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
         }
         Some(None) => {}
         None => app.renaming = renaming,
+    }
+    if let Some(id) = open_dir {
+        let dir = app.paths.instance_dir(&id);
+        app.send(crate::core::tasks::Command::OpenPath(dir));
+    }
+    if let Some((id, name)) = delete_request {
+        app.dialog = Some(super::dialogs::Dialog::ConfirmDelete { id, name });
     }
     if let Some(r) = start_rename {
         app.renaming = Some(r);
