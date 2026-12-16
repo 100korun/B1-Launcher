@@ -13,11 +13,17 @@ pub const BLUR_MAX: u8 = 24;
 pub const OPACITY_MIN: u8 = 45;
 pub const OPACITY_MAX: u8 = 100;
 /// File extensions accepted for custom backgrounds.
-pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
 
 /// Images larger than this are scaled down before use.
 const MAX_WIDTH: u32 = 1920;
 const MAX_HEIGHT: u32 = 1200;
+/// Animated GIFs: at most this many frames, and all frames together at most
+/// this many pixels (frames are scaled down to fit), to keep memory sane.
+const GIF_MAX_FRAMES: usize = 240;
+const GIF_PIXEL_BUDGET: u64 = 24_000_000;
+/// Frame delays below this are treated as 100 ms, like browsers do.
+const GIF_MIN_DELAY_MS: u32 = 20;
 const GRADIENT_WIDTH: u32 = 640;
 const GRADIENT_HEIGHT: u32 = 400;
 
@@ -75,12 +81,14 @@ impl Appearance {
     }
 }
 
-/// Decoded RGBA pixels, independent of the UI toolkit.
+/// Decoded RGBA pixels, independent of the UI toolkit. For an animation
+/// frame, `delay_ms` is how long it stays on screen (0 for still images).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Rgba {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+    pub delay_ms: u32,
 }
 
 impl std::fmt::Debug for Rgba {
@@ -89,14 +97,26 @@ impl std::fmt::Debug for Rgba {
     }
 }
 
-/// Produces the pixels for a background; `None` for the plain theme.
-pub fn render(paths: &Paths, background: &Background, blur: u8) -> Result<Option<Rgba>> {
+/// Produces the frames for a background (one for still images); `None` for
+/// the plain theme.
+pub fn render(paths: &Paths, background: &Background, blur: u8) -> Result<Option<Vec<Rgba>>> {
     match background {
         Background::Plain => Ok(None),
-        Background::Emerald => Ok(Some(emerald_gradient(GRADIENT_WIDTH, GRADIENT_HEIGHT))),
+        Background::Emerald => Ok(Some(vec![emerald_gradient(
+            GRADIENT_WIDTH,
+            GRADIENT_HEIGHT,
+        )])),
         Background::Image { file } => {
             let path = super::archive::safe_join(&paths.backgrounds(), file)?;
-            load_image(&path, blur.min(BLUR_MAX)).map(Some)
+            let blur = blur.min(BLUR_MAX);
+            let is_gif = path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+            if is_gif {
+                load_gif(&path, blur).map(Some)
+            } else {
+                load_image(&path, blur).map(|img| Some(vec![img]))
+            }
         }
     }
 }
@@ -112,8 +132,8 @@ pub fn import(paths: &Paths, source: &Path, keep: Option<&str>) -> Result<String
         .ok_or_else(|| {
             LauncherError::Unsupported(
                 crate::core::i18n::t(
-                    "Поддерживаются только PNG, JPG и WebP",
-                    "Only PNG, JPG and WebP are supported",
+                    "Поддерживаются только PNG, JPG, WebP и GIF",
+                    "Only PNG, JPG, WebP and GIF are supported",
                 )
                 .into(),
             )
@@ -160,7 +180,67 @@ fn load_image(path: &Path, blur: u8) -> Result<Rgba> {
         width,
         height,
         pixels: rgba.into_raw(),
+        delay_ms: 0,
     })
+}
+
+fn load_gif(path: &Path, blur: u8) -> Result<Vec<Rgba>> {
+    use image::AnimationDecoder;
+    let parse_err = |e: image::ImageError| {
+        LauncherError::parse(crate::tr!("фон {}", "background {}", path.display()), e)
+    };
+    let file = std::fs::File::open(path).ctx(path)?;
+    let decoder =
+        image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file)).map_err(parse_err)?;
+    let frames: Vec<image::Frame> = decoder
+        .into_frames()
+        .take(GIF_MAX_FRAMES)
+        .collect::<std::result::Result<_, _>>()
+        .map_err(parse_err)?;
+    let Some(first) = frames.first() else {
+        return Err(LauncherError::parse(
+            path.display().to_string(),
+            crate::core::i18n::t("пустой GIF", "empty GIF"),
+        ));
+    };
+    let (w, h) = first.buffer().dimensions();
+    let (tw, th) = gif_frame_size(w, h, frames.len());
+    Ok(frames
+        .into_iter()
+        .map(|frame| {
+            let (numer, denom) = frame.delay().numer_denom_ms();
+            let delay = numer / denom.max(1);
+            let delay_ms = if delay < GIF_MIN_DELAY_MS { 100 } else { delay };
+            let mut buf = frame.into_buffer();
+            if buf.dimensions() != (tw, th) {
+                buf = image::imageops::resize(&buf, tw, th, image::imageops::FilterType::Triangle);
+            }
+            if blur > 0 {
+                buf = image::imageops::fast_blur(&buf, f32::from(blur));
+            }
+            Rgba {
+                width: tw,
+                height: th,
+                pixels: buf.into_raw(),
+                delay_ms,
+            }
+        })
+        .collect())
+}
+
+/// Size every GIF frame is scaled to: within the still-image limits and the
+/// total pixel budget, keeping the aspect ratio.
+fn gif_frame_size(width: u32, height: u32, frames: usize) -> (u32, u32) {
+    let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
+    let per_frame = GIF_PIXEL_BUDGET as f64 / frames.max(1) as f64;
+    let scale = (f64::from(MAX_WIDTH) / w)
+        .min(f64::from(MAX_HEIGHT) / h)
+        .min((per_frame / (w * h)).sqrt())
+        .min(1.0);
+    (
+        ((w * scale).round() as u32).max(1),
+        ((h * scale).round() as u32).max(1),
+    )
 }
 
 /// One soft light spot: centre and radii in 0..1 image coordinates.
@@ -243,6 +323,7 @@ pub fn emerald_gradient(width: u32, height: u32) -> Rgba {
         width,
         height,
         pixels,
+        delay_ms: 0,
     }
 }
 
@@ -282,6 +363,40 @@ mod tests {
             image::ColorType::Rgba8,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn gif_frames_fit_the_budget() {
+        assert_eq!(gif_frame_size(400, 300, 10), (400, 300));
+        let (w, h) = gif_frame_size(1920, 1080, 120);
+        assert!(u64::from(w) * u64::from(h) * 120 <= GIF_PIXEL_BUDGET);
+        assert!((f64::from(w) / f64::from(h) - 1920.0 / 1080.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn decodes_an_animated_gif() {
+        use image::codecs::gif::{GifEncoder, Repeat};
+        let dir = std::env::temp_dir().join(format!("b1-gif-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("anim.gif");
+        {
+            let file = std::fs::File::create(&path).unwrap();
+            let mut enc = GifEncoder::new(file);
+            enc.set_repeat(Repeat::Infinite).unwrap();
+            for shade in [0u8, 255] {
+                let img = image::RgbaImage::from_pixel(8, 4, image::Rgba([shade, 0, 0, 255]));
+                let delay = image::Delay::from_numer_denom_ms(50, 1);
+                enc.encode_frame(image::Frame::from_parts(img, 0, 0, delay))
+                    .unwrap();
+            }
+        }
+        let frames = load_gif(&path, 0).unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(
+            (frames[0].width, frames[0].height, frames[0].delay_ms),
+            (8, 4, 50)
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -22,8 +22,11 @@ type SliderSpec<'a> = (
 
 #[derive(Default)]
 pub struct BackgroundState {
-    texture: Option<egui::TextureHandle>,
-    /// What `texture` shows (or failed to show).
+    /// Frames with their delays in ms; one frame for still images.
+    frames: Vec<(egui::TextureHandle, u32)>,
+    /// When the animation started (egui time, seconds).
+    started: f64,
+    /// What `frames` shows (or failed to show).
     shown: Option<Key>,
     /// A render request is in flight; at most one at a time.
     pending: Option<Key>,
@@ -55,8 +58,10 @@ pub fn paint(app: &mut App, ui: &mut Ui) -> bool {
     }
 
     let rect = ui.ctx().content_rect();
+    let now = ui.input(|i| i.time);
+    let frame = current_frame(&app.background, now, ui.ctx());
     let painter = ui.painter();
-    match &app.background.texture {
+    match frame {
         Some(tex) => {
             painter.image(
                 tex.id(),
@@ -75,6 +80,28 @@ pub fn paint(app: &mut App, ui: &mut Ui) -> bool {
     true
 }
 
+/// The texture to show now; schedules a repaint for the next GIF frame.
+fn current_frame(
+    state: &BackgroundState,
+    now: f64,
+    ctx: &egui::Context,
+) -> Option<egui::TextureHandle> {
+    let total: u32 = state.frames.iter().map(|(_, d)| *d).sum();
+    if state.frames.len() < 2 || total == 0 {
+        return state.frames.first().map(|(t, _)| t.clone());
+    }
+    let elapsed = (((now - state.started) * 1000.0) as u64 % u64::from(total)) as u32;
+    let mut acc = 0;
+    for (tex, delay) in &state.frames {
+        acc += delay;
+        if elapsed < acc {
+            ctx.request_repaint_after(std::time::Duration::from_millis(u64::from(acc - elapsed)));
+            return Some(tex.clone());
+        }
+    }
+    state.frames.last().map(|(t, _)| t.clone())
+}
+
 /// UV rectangle that fills `target` with the image, cropping the overflow.
 fn cover_uv(image: egui::Vec2, target: egui::Vec2) -> egui::Rect {
     let (ia, ta) = (image.x / image.y.max(1.0), target.x / target.y.max(1.0));
@@ -91,21 +118,32 @@ pub fn on_rendered(
     ctx: &egui::Context,
     background: Background,
     blur: u8,
-    result: Result<Option<Rgba>, String>,
+    result: Result<Option<Vec<Rgba>>, String>,
 ) {
     app.background.pending = None;
     match result {
-        Ok(Some(img)) => {
-            let image = egui::ColorImage::from_rgba_unmultiplied(
-                [img.width as usize, img.height as usize],
-                &img.pixels,
-            );
-            app.background.texture =
-                Some(ctx.load_texture("window-background", image, egui::TextureOptions::LINEAR));
+        Ok(Some(images)) => {
+            app.background.frames = images
+                .iter()
+                .enumerate()
+                .map(|(i, img)| {
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [img.width as usize, img.height as usize],
+                        &img.pixels,
+                    );
+                    let tex = ctx.load_texture(
+                        format!("window-background-{i}"),
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    (tex, img.delay_ms)
+                })
+                .collect();
+            app.background.started = ctx.input(|i| i.time);
         }
-        Ok(None) => app.background.texture = None,
+        Ok(None) => app.background.frames.clear(),
         Err(e) => {
-            app.background.texture = None;
+            app.background.frames.clear();
             app.toasts.error(crate::tr!(
                 "Не удалось загрузить фон: {e}",
                 "Could not load the background: {e}"
@@ -153,8 +191,8 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                         );
                         ui.label(
                             RichText::new(crate::core::i18n::t(
-                                "Поддерживаются изображения PNG, JPG и WebP",
-                                "PNG, JPG and WebP images are supported",
+                                "Поддерживаются PNG, JPG, WebP и анимированные GIF",
+                                "PNG, JPG, WebP and animated GIF are supported",
                             ))
                             .color(theme::TEXT_DIM)
                             .size(theme::FONT_SMALL),
@@ -263,7 +301,7 @@ fn presets(app: &mut App, ui: &mut Ui, a: &mut Appearance) -> bool {
     let custom_tex = match (
         &a.background,
         &app.background.shown,
-        &app.background.texture,
+        &app.background.frames.first().map(|(t, _)| t.clone()),
     ) {
         (Background::Image { file }, Some((Background::Image { file: shown }, _)), Some(t))
             if file == shown =>
@@ -312,7 +350,7 @@ fn presets(app: &mut App, ui: &mut Ui, a: &mut Appearance) -> bool {
         }
         let is_image = matches!(a.background, Background::Image { .. });
         let tag = if a.custom_image.is_some() {
-            "PNG / JPG / WebP"
+            "PNG / JPG / GIF"
         } else {
             crate::core::i18n::t("Загрузить", "Upload")
         };

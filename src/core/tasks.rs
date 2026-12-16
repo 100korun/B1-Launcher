@@ -193,7 +193,7 @@ pub enum Event {
     BackgroundRendered {
         background: Background,
         blur: u8,
-        result: Result<Option<Rgba>, String>,
+        result: Result<Option<Vec<Rgba>>, String>,
     },
     LauncherUpdateChecked {
         manual: bool,
@@ -661,7 +661,7 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                         "Выберите картинку для фона",
                         "Choose a background image",
                     ))
-                    .add_filter("PNG, JPG, WebP", background::IMAGE_EXTENSIONS)
+                    .add_filter("PNG, JPG, WebP, GIF", background::IMAGE_EXTENSIONS)
                     .pick_file()
                     .await
                 else {
