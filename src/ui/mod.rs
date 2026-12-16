@@ -1,5 +1,6 @@
 //! egui front-end. Depends on `core`, never the other way round.
 
+pub mod background;
 pub mod browse_tab;
 pub mod dialogs;
 pub mod instance_settings;

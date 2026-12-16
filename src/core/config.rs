@@ -1,5 +1,6 @@
 //! Persistent launcher state stored in `launcher.json`.
 
+use super::background::Appearance;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,7 @@ pub struct Settings {
     /// Custom location for game data; `None` uses the default folder.
     pub data_dir: Option<PathBuf>,
     pub check_launcher_updates: bool,
+    pub appearance: Appearance,
 }
 
 impl Default for Settings {
@@ -39,6 +41,7 @@ impl Default for Settings {
             jvm_args: String::new(),
             data_dir: None,
             check_launcher_updates: true,
+            appearance: Appearance::default(),
         }
     }
 }
@@ -104,6 +107,7 @@ impl Config {
     /// Fixes values a hand-edited file could break.
     fn sanitize(&mut self) {
         self.settings.memory_mb = self.settings.memory_mb.clamp(MIN_MEMORY_MB, MAX_MEMORY_MB);
+        self.settings.appearance.sanitize();
         if self
             .selected_account
             .is_some_and(|i| i >= self.accounts.len())

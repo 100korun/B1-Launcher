@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod archive;
+pub mod background;
 pub mod config;
 pub mod error;
 pub mod install;

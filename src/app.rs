@@ -199,6 +199,7 @@ pub struct App {
     pub renaming: Option<(String, String)>,
     /// Folders in `minecraft/versions`, loaded when the versions dialog opens.
     pub stored_versions: LoadState<Vec<StoredVersion>>,
+    pub background: crate::ui::background::BackgroundState,
     pub launcher_update: LauncherUpdate,
     /// Window was minimized because a game started.
     hidden_for_game: bool,
@@ -250,6 +251,7 @@ impl App {
             exporting: HashSet::new(),
             renaming: None,
             stored_versions: LoadState::Idle,
+            background: Default::default(),
             launcher_update: LauncherUpdate::Unknown,
             hidden_for_game: false,
         };
@@ -687,6 +689,14 @@ impl App {
                     Err(e) => self.toasts.error(format!("Экспорт не удался: {e}")),
                 }
             }
+            Event::BackgroundImported(result) => {
+                crate::ui::background::on_imported(self, result);
+            }
+            Event::BackgroundRendered {
+                background,
+                blur,
+                result,
+            } => crate::ui::background::on_rendered(self, ctx, background, blur, result),
             Event::JavaPicked(path) => {
                 if let Some(Dialog::Settings(settings)) = self.dialog.as_mut() {
                     settings.java_path = Some(path.to_string_lossy().into_owned());
@@ -845,15 +855,16 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let opacity = crate::ui::background::paint(self, ui);
         egui::Panel::left("sidebar")
             .exact_size(theme::SIDEBAR_WIDTH)
             .resizable(false)
             .show_separator_line(false)
-            .frame(theme::sidebar_frame())
+            .frame(theme::sidebar_frame(opacity))
             .show(ui, |ui| sidebar::show(self, ui));
 
         egui::CentralPanel::default()
-            .frame(theme::central_frame())
+            .frame(theme::central_frame(opacity))
             .show(ui, |ui| instance_view::show(self, ui));
 
         let ctx = ui.ctx().clone();

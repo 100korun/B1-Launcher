@@ -55,6 +55,12 @@ impl Paths {
         }
     }
 
+    /// Custom window backgrounds; next to the config so moving game data
+    /// does not lose them.
+    pub fn backgrounds(&self) -> PathBuf {
+        self.config_dir.join("backgrounds")
+    }
+
     pub fn config_file(&self) -> PathBuf {
         self.config_dir.join("launcher.json")
     }

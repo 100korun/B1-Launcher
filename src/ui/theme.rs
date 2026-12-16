@@ -266,17 +266,18 @@ pub fn apply(ctx: &egui::Context) {
 }
 
 /// Frame for the left sidebar.
-pub fn sidebar_frame() -> egui::Frame {
+/// `opacity` < 1 lets a custom window background show through.
+pub fn sidebar_frame(opacity: f32) -> egui::Frame {
     egui::Frame::new()
-        .fill(SIDEBAR_BG)
+        .fill(SIDEBAR_BG.gamma_multiply(opacity))
         .inner_margin(Margin::same(PANEL_MARGIN))
         .stroke(Stroke::new(STROKE, BORDER))
 }
 
 /// Frame for the main area.
-pub fn central_frame() -> egui::Frame {
+pub fn central_frame(opacity: f32) -> egui::Frame {
     egui::Frame::new()
-        .fill(BG)
+        .fill(BG.gamma_multiply(opacity))
         .inner_margin(Margin::symmetric(PANEL_MARGIN + 8, PANEL_MARGIN))
 }
 

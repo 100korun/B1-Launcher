@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use super::background::{self, Background, Rgba};
 use super::config::Config;
 use super::error::LauncherError;
 use super::install::versions::{self, StoredVersion};
@@ -89,6 +90,14 @@ pub enum Command {
     },
     /// Asks for a Java executable.
     PickJava,
+    /// Ask for an image file and copy it into `backgrounds/`.
+    PickBackground {
+        keep: Option<String>,
+    },
+    RenderBackground {
+        background: Background,
+        blur: u8,
+    },
     CheckLauncherUpdate {
         manual: bool,
     },
@@ -170,6 +179,12 @@ pub enum Event {
         result: Result<Option<PathBuf>, String>,
     },
     JavaPicked(PathBuf),
+    BackgroundImported(Result<String, String>),
+    BackgroundRendered {
+        background: Background,
+        blur: u8,
+        result: Result<Option<Rgba>, String>,
+    },
     LauncherUpdateChecked {
         manual: bool,
         result: Result<Option<String>, String>,
@@ -580,6 +595,41 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 };
                 ctx.events.send(Event::ExportFinished {
                     instance_id: instance.id,
+                    result,
+                });
+            });
+        }
+        Command::PickBackground { keep } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let Some(file) = rfd::AsyncFileDialog::new()
+                    .set_title("Выберите картинку для фона")
+                    .add_filter("PNG, JPG, WebP", background::IMAGE_EXTENSIONS)
+                    .pick_file()
+                    .await
+                else {
+                    return;
+                };
+                let source = file.path().to_path_buf();
+                let paths = ctx.paths.clone();
+                let result =
+                    run_blocking(move || background::import(&paths, &source, keep.as_deref()))
+                        .await
+                        .map_err(|e| e.to_string());
+                ctx.events.send(Event::BackgroundImported(result));
+            });
+        }
+        Command::RenderBackground { background, blur } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let paths = ctx.paths.clone();
+                let bg = background.clone();
+                let result = run_blocking(move || background::render(&paths, &bg, blur))
+                    .await
+                    .map_err(|e| e.to_string());
+                ctx.events.send(Event::BackgroundRendered {
+                    background,
+                    blur,
                     result,
                 });
             });

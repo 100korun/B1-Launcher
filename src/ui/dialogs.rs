@@ -418,6 +418,8 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
             ui.checkbox(&mut s.hide_on_launch, "Сворачивать лаунчер");
             ui.end_row();
 
+            super::background::settings_rows(app, ui, &mut s.appearance);
+
             ui.label("Обновления");
             ui.vertical(|ui| {
                 ui.checkbox(&mut s.check_launcher_updates, "Проверять при запуске");
