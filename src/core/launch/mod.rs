@@ -1,6 +1,7 @@
 //! Preparing and starting an instance.
 
 pub mod args;
+pub mod options;
 pub mod process;
 
 use std::collections::HashMap;
@@ -117,6 +118,12 @@ async fn prepare(
     let env = Env::current();
     let game_dir = paths.instance_dir(&instance.id);
     tokio::fs::create_dir_all(&game_dir).await.ctx(&game_dir)?;
+    {
+        let dir = game_dir.clone();
+        let language = settings.language;
+        let mc = instance.mc_version.clone();
+        net::run_blocking(move || options::ensure(&dir, language, &mc)).await?;
+    }
 
     reporter.stage("Загрузка версии", 0, 1);
     let vanilla = client::vanilla_version(net, paths, &instance.mc_version).await?;

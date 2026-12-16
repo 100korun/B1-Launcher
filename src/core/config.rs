@@ -15,6 +15,14 @@ pub const MAX_MEMORY_MB: u32 = 32768;
 /// Memory slider step.
 pub const MEMORY_STEP_MB: u32 = 512;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Ru,
+    En,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -28,6 +36,8 @@ pub struct Settings {
     /// Custom location for game data; `None` uses the default folder.
     pub data_dir: Option<PathBuf>,
     pub check_launcher_updates: bool,
+    /// Launcher language; also the game's language on its first start.
+    pub language: Language,
     pub appearance: Appearance,
 }
 
@@ -41,6 +51,7 @@ impl Default for Settings {
             jvm_args: String::new(),
             data_dir: None,
             check_launcher_updates: true,
+            language: Language::default(),
             appearance: Appearance::default(),
         }
     }
