@@ -30,8 +30,10 @@ pub struct ModMeta {
     pub file_name: String,
     pub id: String,
     pub name: String,
+    /// Empty when the metadata has no version.
     pub version: String,
     /// Ids this jar provides: its own id, `provides` aliases, nested mods.
+    /// A version is empty when the metadata has none.
     pub provides: Vec<(String, String)>,
     pub depends: Vec<Dep>,
     pub breaks: Vec<Dep>,
@@ -209,7 +211,7 @@ fn parse_fabric(json: &Value, file_name: String) -> Option<(ModMeta, Vec<String>
     let version = json
         .get("version")
         .and_then(Value::as_str)
-        .unwrap_or("0")
+        .unwrap_or("")
         .to_string();
     let name = json
         .get("name")
@@ -286,7 +288,7 @@ fn parse_quilt(json: &Value, file_name: String) -> Option<(ModMeta, Vec<String>)
     let version = ql
         .get("version")
         .and_then(Value::as_str)
-        .unwrap_or("0")
+        .unwrap_or("")
         .to_string();
     let name = ql
         .get("metadata")
@@ -348,9 +350,22 @@ pub fn check(mods: &[ModMeta], env: &Environment) -> Vec<Problem> {
             available.insert("fabric-loader", v);
         }
     }
+    // Like the loader, take the newest copy of each id. Copies without a
+    // version (a stub or broken metadata) do not count as installed: the
+    // loader would not accept them either, and "installed: 0" misleads.
     for m in mods {
         for (id, v) in &m.provides {
-            available.entry(id).or_insert(v);
+            if v.trim().is_empty() {
+                continue;
+            }
+            available
+                .entry(id)
+                .and_modify(|have| {
+                    if compare_versions(v, have) == std::cmp::Ordering::Greater {
+                        *have = v;
+                    }
+                })
+                .or_insert(v);
         }
     }
     let mut problems = Vec::new();
@@ -583,6 +598,38 @@ mod tests {
             meta("sodium", "0.6.1", &[("minecraft", ">=1.21")], &[]),
         ];
         assert!(check(&mods, &env()).is_empty());
+    }
+
+    #[test]
+    fn copy_without_version_counts_as_missing() {
+        let mut host = meta("host", "1", &[], &[]);
+        // A nested stub of `lib` with no version in its metadata.
+        host.provides.push(("lib".into(), String::new()));
+        let mods = vec![host, meta("user", "1", &[("lib", ">=3.15")], &[])];
+        let problems = check(&mods, &env());
+        assert!(
+            matches!(&problems[..], [Problem::Missing { dep, .. }] if dep == "lib"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn newest_copy_wins() {
+        let mut host = meta("a-host", "1", &[], &[]);
+        host.provides.push(("lib".into(), "3.0".into()));
+        let mods = vec![
+            host,
+            meta("lib", "3.15.2", &[], &[]),
+            meta("user", "1", &[("lib", ">=3.15")], &[]),
+        ];
+        assert!(check(&mods, &env()).is_empty());
+    }
+
+    #[test]
+    fn missing_version_parses_as_empty() {
+        let json: Value = serde_json::from_str(r#"{"id":"lib"}"#).unwrap();
+        let (m, _) = parse_fabric(&json, "lib.jar".into()).unwrap();
+        assert_eq!(m.version, "");
     }
 
     #[test]
