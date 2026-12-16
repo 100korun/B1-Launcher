@@ -15,6 +15,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
         return;
     };
     let mut save = false;
+    let mut renamed = None;
     let mut open_dir = false;
     let mut delete = false;
     let mut export = false;
@@ -38,6 +39,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                         if r.lost_focus() {
                             instance.name = Instance::clean_name(&instance.name, &instance.id);
                             save = true;
+                            renamed = Some(instance.name.clone());
                         }
                         ui.end_row();
 
@@ -137,6 +139,9 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
         });
     if save {
         app.save_config();
+    }
+    if let Some(name) = renamed {
+        app.rename_instance_dir(id, &name);
     }
     if export {
         app.export_mrpack(id);

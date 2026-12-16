@@ -44,6 +44,12 @@ pub enum Command {
     DeleteInstanceDir {
         instance_id: String,
     },
+    /// Renames an instance folder after its display name changed.
+    RenameInstanceDir {
+        old_id: String,
+        name: String,
+        taken: Vec<String>,
+    },
     ListVersions,
     DeleteVersion(String),
     LoadMods {
@@ -114,6 +120,10 @@ pub enum Event {
     },
     ManifestLoaded(Result<VersionManifest, String>),
     VersionsListed(Result<Vec<StoredVersion>, String>),
+    InstanceDirRenamed {
+        old_id: String,
+        result: Result<String, String>,
+    },
     InstanceCreated(Result<Instance, String>),
     LoaderVersionsLoaded {
         loader: Loader,
@@ -371,6 +381,23 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             if let Some(sender) = sender {
                 let _ = sender.send(());
             }
+        }
+        Command::RenameInstanceDir {
+            old_id,
+            name,
+            taken,
+        } => {
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let paths = ctx.paths.clone();
+                let id = old_id.clone();
+                let result =
+                    run_blocking(move || super::instance::rename_dir(&paths, &id, &name, &taken))
+                        .await
+                        .map_err(|e| e.to_string());
+                ctx.events
+                    .send(Event::InstanceDirRenamed { old_id, result });
+            });
         }
         Command::ListVersions => {
             let ctx = ctx.clone();

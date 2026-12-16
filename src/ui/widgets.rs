@@ -692,6 +692,44 @@ pub fn tab_bar<T: Copy + PartialEq>(
     ui.add_space(theme::SPACE_XS + theme::STROKE);
 }
 
+/// Non-clickable "done" state shaped like a button: check mark and label.
+pub fn done_pill(ui: &mut Ui, text: &str) -> Response {
+    let galley = ui.painter().layout_no_wrap(
+        text.to_string(),
+        theme::body(theme::FONT_BUTTON),
+        theme::ACCENT,
+    );
+    let gap = theme::SPACE_XS + 2.0;
+    let size = egui::vec2(
+        galley.size().x + theme::ICON_GLYPH + gap + theme::SPACE * 2.0,
+        theme::BUTTON_HEIGHT,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(theme::RADIUS),
+            theme::ACCENT_DIM,
+            Stroke::NONE,
+            egui::StrokeKind::Inside,
+        );
+        let icon = egui::Rect::from_min_size(
+            egui::pos2(
+                rect.left() + theme::SPACE,
+                rect.center().y - theme::ICON_GLYPH / 2.0,
+            ),
+            egui::Vec2::splat(theme::ICON_GLYPH),
+        );
+        paint_icon(ui.painter(), icon, Icon::Check, theme::ACCENT);
+        ui.painter().galley(
+            egui::pos2(icon.right() + gap, rect.center().y - galley.size().y / 2.0),
+            galley,
+            theme::ACCENT,
+        );
+    }
+    response
+}
+
 /// Red text button for destructive row actions; fills on hover.
 pub fn danger_ghost_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
     let galley = ui.painter().layout_no_wrap(

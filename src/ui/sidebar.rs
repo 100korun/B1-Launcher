@@ -292,27 +292,19 @@ fn update_banner(app: &mut App, ui: &mut Ui) {
 
 fn account_bar(app: &mut App, ui: &mut Ui) {
     let name = app.config.selected_account().map(|a| a.name().to_string());
-    let kind = app
-        .config
-        .selected_account()
-        .map(|a| a.kind_label().to_string());
     let row = ui.horizontal(|ui| {
         widgets::avatar(ui, name.as_deref(), theme::AVATAR);
 
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let title = name.clone().unwrap_or_else(|| "Добавить ник".into());
-            ui.label(
+        let title = name.clone().unwrap_or_else(|| "Добавить ник".into());
+        ui.add(
+            egui::Label::new(
                 RichText::new(title)
                     .font(theme::heading(theme::FONT_ROW))
                     .color(theme::TEXT),
-            );
-            ui.label(
-                RichText::new(kind.clone().unwrap_or_else(|| "Нет аккаунта".into()))
-                    .color(theme::TEXT_DIM)
-                    .size(theme::FONT_SMALL),
-            );
-        });
+            )
+            .truncate()
+            .selectable(false),
+        );
 
         widgets::right_row(ui, |ui| {
             if widgets::gear_button(ui)

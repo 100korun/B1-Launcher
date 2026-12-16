@@ -374,10 +374,53 @@ impl App {
     }
 
     pub fn rename_instance(&mut self, id: &str, name: &str) {
-        if let Some(inst) = self.config.instance_mut(id) {
-            inst.name = Instance::clean_name(name, id);
-            self.save_config();
+        let Some(inst) = self.config.instance_mut(id) else {
+            return;
+        };
+        inst.name = Instance::clean_name(name, id);
+        let name = inst.name.clone();
+        self.save_config();
+        self.rename_instance_dir(id, &name);
+    }
+
+    /// Moves the instance folder to match its name (not while the game runs).
+    pub fn rename_instance_dir(&mut self, id: &str, name: &str) {
+        if self.states.get(id).is_some_and(InstanceState::is_busy) {
+            self.toasts.info(
+                "Папка сборки переименуется при следующем переименовании, когда игра закрыта",
+            );
+            return;
         }
+        let taken = self.config.instances.iter().map(|i| i.id.clone()).collect();
+        self.send(Command::RenameInstanceDir {
+            old_id: id.to_string(),
+            name: name.to_string(),
+            taken,
+        });
+    }
+
+    fn on_instance_dir_renamed(&mut self, old_id: String, result: Result<String, String>) {
+        let new_id = match result {
+            Ok(new_id) if new_id != old_id => new_id,
+            Ok(_) => return,
+            Err(e) => {
+                self.toasts.error(e);
+                return;
+            }
+        };
+        if let Some(inst) = self.config.instance_mut(&old_id) {
+            inst.id = new_id.clone();
+        }
+        if self.config.selected_instance.as_deref() == Some(old_id.as_str()) {
+            self.config.selected_instance = Some(new_id.clone());
+        }
+        if let Some(state) = self.states.remove(&old_id) {
+            self.states.insert(new_id.clone(), state);
+        }
+        if self.exporting.remove(&old_id) {
+            self.exporting.insert(new_id.clone());
+        }
+        self.save_config();
     }
 
     pub fn delete_instance(&mut self, id: &str) {
@@ -748,6 +791,9 @@ impl App {
             }
             Event::ManifestLoaded(result) => self.manifest = result.into(),
             Event::VersionsListed(result) => self.stored_versions = result.into(),
+            Event::InstanceDirRenamed { old_id, result } => {
+                self.on_instance_dir_renamed(old_id, result);
+            }
             Event::InstanceCreated(result) => match result {
                 Ok(instance) => {
                     self.toasts

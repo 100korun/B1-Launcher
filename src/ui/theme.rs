@@ -166,55 +166,27 @@ pub fn body(size: f32) -> FontId {
     FontId::proportional(size)
 }
 
-/// Loads a system UI font with Cyrillic glyphs where available.
-/// Called once at startup, before the first frame.
+/// Installs the bundled Inter font (regular + semibold, with Cyrillic), so
+/// the launcher looks the same on every OS. egui's own fonts stay as
+/// fallbacks for symbols Inter lacks.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
-    let candidates: &[(&str, &str)] = if cfg!(windows) {
-        &[(
-            "C:\\Windows\\Fonts\\segoeui.ttf",
-            "C:\\Windows\\Fonts\\seguisb.ttf",
-        )]
-    } else {
-        &[
-            (
-                "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-                "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-            ),
-            (
-                "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-                "/usr/share/fonts/noto/NotoSans-Bold.ttf",
-            ),
-            (
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            ),
-        ]
-    };
-
-    let mut bold_name = None;
-    for (regular, bold) in candidates {
-        if let Ok(bytes) = std::fs::read(regular) {
-            fonts
-                .font_data
-                .insert("ui".into(), Arc::new(FontData::from_owned(bytes)));
-            if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
-                list.insert(0, "ui".into());
-            }
-            if let Ok(bytes) = std::fs::read(bold) {
-                fonts
-                    .font_data
-                    .insert("ui-bold".into(), Arc::new(FontData::from_owned(bytes)));
-                bold_name = Some("ui-bold".to_string());
-            }
-            break;
-        }
+    fonts.font_data.insert(
+        "inter".into(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/Inter-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "inter-semibold".into(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/Inter-SemiBold.ttf"
+        ))),
+    );
+    if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
+        list.insert(0, "inter".into());
     }
-
-    let mut bold_list = Vec::new();
-    if let Some(name) = bold_name {
-        bold_list.push(name);
-    }
+    let mut bold_list = vec!["inter-semibold".to_string()];
     if let Some(list) = fonts.families.get(&FontFamily::Proportional) {
         bold_list.extend(list.iter().cloned());
     }

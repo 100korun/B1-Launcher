@@ -211,7 +211,7 @@ fn row(ui: &mut Ui, hit: &SearchHit, state: CardState) -> bool {
                     ui.spinner();
                 }
                 CardState::Installed => {
-                    widgets::badge(ui, "Установлен", theme::ACCENT);
+                    widgets::done_pill(ui, "Установлен");
                 }
                 CardState::Unknown => {
                     ui.spinner();
