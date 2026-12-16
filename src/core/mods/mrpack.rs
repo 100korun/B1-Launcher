@@ -92,17 +92,15 @@ pub fn target(index: &PackIndex) -> Result<PackTarget> {
         )));
     }
     let deps = &index.dependencies;
-    if deps.contains_key("forge") || deps.contains_key("neoforge") {
-        return Err(LauncherError::Unsupported(
-            "Сборки на Forge и NeoForge пока не поддерживаются. Подойдут сборки на Fabric, Quilt или без модов."
-                .into(),
-        ));
-    }
     let mc_version = deps
         .get("minecraft")
         .cloned()
         .ok_or_else(|| LauncherError::parse(INDEX_FILE, "не указана версия Minecraft"))?;
-    let (loader, loader_version) = if let Some(v) = deps.get("quilt-loader") {
+    let (loader, loader_version) = if let Some(v) = deps.get("neoforge") {
+        (Loader::NeoForge, Some(v.clone()))
+    } else if let Some(v) = deps.get("forge") {
+        (Loader::Forge, Some(v.clone()))
+    } else if let Some(v) = deps.get("quilt-loader") {
         (Loader::Quilt, Some(v.clone()))
     } else if let Some(v) = deps.get("fabric-loader") {
         (Loader::Fabric, Some(v.clone()))
@@ -261,6 +259,12 @@ pub fn build_index(
             }
             Loader::Quilt => {
                 dependencies.insert("quilt-loader".into(), v.clone());
+            }
+            Loader::Forge => {
+                dependencies.insert("forge".into(), v.clone());
+            }
+            Loader::NeoForge => {
+                dependencies.insert("neoforge".into(), v.clone());
             }
             Loader::Vanilla => {}
         }
@@ -421,9 +425,13 @@ mod tests {
         assert_eq!(t.loader, Loader::Quilt);
         let t = target(&index(&[("minecraft", "1.20.1")])).unwrap();
         assert_eq!(t.loader, Loader::Vanilla);
-        let err = target(&index(&[("minecraft", "1.20.1"), ("forge", "47.2.0")])).unwrap_err();
-        assert!(err.to_string().contains("Forge"));
-        assert!(target(&index(&[("minecraft", "1.20.1"), ("neoforge", "20")])).is_err());
+        let t = target(&index(&[("minecraft", "1.20.1"), ("forge", "47.2.0")])).unwrap();
+        assert_eq!(
+            (t.loader, t.loader_version.as_deref()),
+            (Loader::Forge, Some("47.2.0"))
+        );
+        let t = target(&index(&[("minecraft", "1.21.4"), ("neoforge", "21.4.75")])).unwrap();
+        assert_eq!(t.loader, Loader::NeoForge);
         assert!(target(&index(&[("fabric-loader", "1")])).is_err());
     }
 

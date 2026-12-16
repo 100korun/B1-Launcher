@@ -75,6 +75,11 @@ pub fn to_hex(bytes: &[u8]) -> String {
         })
 }
 
+/// SHA-1 of a file, synchronously (call from `spawn_blocking`).
+pub fn sha1_file_sync(path: &Path) -> Result<String> {
+    hash_file_sync(path, Hasher::Sha1(sha1::Sha1::new()))
+}
+
 /// Hashes a file synchronously (call from `spawn_blocking`).
 fn hash_file_sync(path: &Path, mut hasher: Hasher) -> Result<String> {
     use std::io::Read;

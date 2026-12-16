@@ -2,6 +2,7 @@
 
 pub mod assets;
 pub mod client;
+pub mod forge;
 pub mod java;
 pub mod libraries;
 pub mod versions;

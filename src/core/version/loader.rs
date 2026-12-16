@@ -33,7 +33,7 @@ fn meta_base(loader: Loader) -> Option<&'static str> {
     match loader {
         Loader::Fabric => Some("https://meta.fabricmc.net/v2/versions/loader"),
         Loader::Quilt => Some("https://meta.quiltmc.org/v3/versions/loader"),
-        Loader::Vanilla => None,
+        Loader::Vanilla | Loader::Forge | Loader::NeoForge => None,
     }
 }
 
@@ -95,6 +95,9 @@ pub fn recommended(versions: &[LoaderVersion]) -> Option<&LoaderVersion> {
 }
 
 pub async fn fetch_versions(net: &Net, loader: Loader, mc: &str) -> Result<Vec<LoaderVersion>> {
+    if loader.uses_installer() {
+        return super::forge::fetch_versions(net, loader, mc).await;
+    }
     let url = versions_url(loader, mc)
         .ok_or_else(|| LauncherError::Unsupported("у Vanilla нет загрузчика".into()))?;
     let unsupported = || {
@@ -117,7 +120,9 @@ pub async fn fetch_versions(net: &Net, loader: Loader, mc: &str) -> Result<Vec<L
 
 /// Folder in `versions/` where a loader profile is cached.
 pub fn profile_dir_name(loader: Loader, mc: &str, loader_version: &str) -> Option<String> {
-    meta_base(loader)?;
+    if loader == Loader::Vanilla {
+        return None;
+    }
     Some(format!(
         "{}-{loader_version}-{mc}",
         loader.label().to_lowercase()

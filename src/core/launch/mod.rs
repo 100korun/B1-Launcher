@@ -11,7 +11,7 @@ use tokio::sync::oneshot;
 use crate::core::account::Account;
 use crate::core::config::Settings;
 use crate::core::error::{IoContext, LauncherError, Result};
-use crate::core::install::{assets, client, java, libraries};
+use crate::core::install::{assets, client, forge, java, libraries};
 use crate::core::instance::Instance;
 use crate::core::net::{self, Net};
 use crate::core::paths::Paths;
@@ -36,7 +36,24 @@ pub trait LaunchReporter: Send + Sync + Clone + 'static {
     fn started(&self);
 }
 
-/// Applies the instance's mod loader profile (if any) on top of vanilla.
+/// The instance's loader version, or the recommended one when unset.
+async fn loader_version(net: &Net, instance: &Instance) -> Result<String> {
+    if let Some(v) = instance.loader_version.clone() {
+        return Ok(v);
+    }
+    let versions = loader::fetch_versions(net, instance.loader, &instance.mc_version).await?;
+    loader::recommended(&versions)
+        .map(|v| v.version.clone())
+        .ok_or_else(|| {
+            LauncherError::Unsupported(format!(
+                "нет версий {} для Minecraft {}",
+                instance.loader.label(),
+                instance.mc_version
+            ))
+        })
+}
+
+/// Applies a Fabric/Quilt profile (if any) on top of vanilla.
 pub async fn resolve_version(
     net: &Net,
     paths: &Paths,
@@ -46,22 +63,7 @@ pub async fn resolve_version(
     if !instance.loader.supports_mods() {
         return Ok(vanilla);
     }
-    let loader_version = match instance.loader_version.clone() {
-        Some(v) => v,
-        None => {
-            let versions =
-                loader::fetch_versions(net, instance.loader, &instance.mc_version).await?;
-            loader::recommended(&versions)
-                .map(|v| v.version.clone())
-                .ok_or_else(|| {
-                    LauncherError::Unsupported(format!(
-                        "нет версий {} для Minecraft {}",
-                        instance.loader.label(),
-                        instance.mc_version
-                    ))
-                })?
-        }
-    };
+    let loader_version = loader_version(net, instance).await?;
     let profile = loader::fetch_profile(
         net,
         paths,
@@ -92,8 +94,44 @@ pub async fn launch(
 
     reporter.stage("Загрузка версии", 0, 1);
     let vanilla = client::vanilla_version(net, paths, &instance.mc_version).await?;
-    let version = resolve_version(net, paths, &instance, vanilla.clone()).await?;
-    let client_jar = client::download_client(net, paths, &vanilla, &instance.mc_version).await?;
+    let mut client_jar =
+        client::download_client(net, paths, &vanilla, &instance.mc_version).await?;
+    let version = if instance.loader.uses_installer() {
+        // Forge/NeoForge installers run Java tools, so Java comes first.
+        let loader_version = loader_version(net, &instance).await?;
+        reporter.stage("Подготовка Java", 0, 1);
+        let java = {
+            let r = reporter.clone();
+            resolve_java(
+                net,
+                paths,
+                &instance,
+                &settings,
+                vanilla.java_major(),
+                move |done, total| r.stage("Загрузка Java", done, total),
+            )
+            .await?
+        };
+        let r = reporter.clone();
+        let profile = forge::ensure_installed(
+            net,
+            paths,
+            forge::Request {
+                loader: instance.loader,
+                mc: &instance.mc_version,
+                version: &loader_version,
+                client_jar: &client_jar,
+                java: &java,
+            },
+            move |stage, done, total| r.stage(stage, done, total),
+        )
+        .await?;
+        let version = loader::merge(vanilla.clone(), profile);
+        client_jar = copy_client_jar(paths, &version, &client_jar).await?;
+        version
+    } else {
+        resolve_version(net, paths, &instance, vanilla.clone()).await?
+    };
     let logging_arg = client::logging_argument(net, paths, &vanilla).await?;
 
     let libs = libraries::resolve(&version, paths, &env);
@@ -253,6 +291,35 @@ fn variables(
     ])
 }
 
+/// Forge/NeoForge expect the game jar as `versions/<id>/<id>.jar` of their own
+/// profile (they skip it by that name when scanning the classpath).
+async fn copy_client_jar(
+    paths: &Paths,
+    version: &VersionJson,
+    vanilla_jar: &std::path::Path,
+) -> Result<PathBuf> {
+    let target = forge::client_jar_copy(paths, version)?;
+    let source = vanilla_jar.to_path_buf();
+    let dest = target.clone();
+    net::run_blocking(move || {
+        let same = match (std::fs::metadata(&source), std::fs::metadata(&dest)) {
+            (Ok(a), Ok(b)) => a.len() == b.len(),
+            _ => false,
+        };
+        if !same {
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent).ctx(parent)?;
+            }
+            let part = dest.with_extension("jar.part");
+            std::fs::copy(&source, &part).ctx(&part)?;
+            std::fs::rename(&part, &dest).ctx(&dest)?;
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(target)
+}
+
 /// Picks the Java executable: instance override, global setting, or the
 /// managed runtime (downloaded on first use).
 async fn resolve_java(
@@ -319,6 +386,8 @@ mod smoke {
         let loader = match std::env::var("B1_TEST_LOADER").as_deref() {
             Ok("fabric") => crate::core::instance::Loader::Fabric,
             Ok("quilt") => crate::core::instance::Loader::Quilt,
+            Ok("forge") => crate::core::instance::Loader::Forge,
+            Ok("neoforge") => crate::core::instance::Loader::NeoForge,
             _ => crate::core::instance::Loader::Vanilla,
         };
         let paths = Paths {

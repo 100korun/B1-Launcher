@@ -9,17 +9,32 @@ pub enum Loader {
     Vanilla,
     Fabric,
     Quilt,
+    Forge,
+    NeoForge,
 }
 
 impl Loader {
-    pub const ALL: [Loader; 3] = [Loader::Vanilla, Loader::Fabric, Loader::Quilt];
+    pub const ALL: [Loader; 5] = [
+        Loader::Vanilla,
+        Loader::Fabric,
+        Loader::Quilt,
+        Loader::Forge,
+        Loader::NeoForge,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Vanilla => "Vanilla",
             Self::Fabric => "Fabric",
             Self::Quilt => "Quilt",
+            Self::Forge => "Forge",
+            Self::NeoForge => "NeoForge",
         }
+    }
+
+    /// Forge and NeoForge are installed by running their installer.
+    pub fn uses_installer(self) -> bool {
+        matches!(self, Self::Forge | Self::NeoForge)
     }
 
     /// Loader ids as Modrinth understands them.
@@ -28,6 +43,8 @@ impl Loader {
             Self::Vanilla => &[],
             Self::Fabric => &["fabric"],
             Self::Quilt => &["quilt", "fabric"],
+            Self::Forge => &["forge"],
+            Self::NeoForge => &["neoforge"],
         }
     }
 
