@@ -6,6 +6,9 @@ description = "A lightweight Minecraft launcher without ads or telemetry"
 license = "MIT"
 repository = "https://github.com/100korun/B1-Launcher"
 
+[build-dependencies]
+winresource = "0.1"
+
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
 egui_extras = { version = "0.38", features = ["http", "image", "webp"] }

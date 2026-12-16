@@ -393,65 +393,19 @@ impl Toasts {
 
 // ---- App icon ---------------------------------------------------------------
 
-/// Generates the window icon: a green rounded tile with a pixel "B1".
-pub fn app_icon() -> Arc<IconData> {
-    const SIZE: usize = 64;
-    // 5x7 pixel glyphs.
-    const B: [&str; 7] = [
-        "1111.", "1...1", "1...1", "1111.", "1...1", "1...1", "1111.",
-    ];
-    const ONE: [&str; 7] = [
-        "..1..", ".11..", "..1..", "..1..", "..1..", "..1..", ".111.",
-    ];
-    let [ar, ag, ab, _] = theme::ACCENT.to_array();
-    let [dr, dg, db, _] = theme::ON_ACCENT.to_array();
-
-    let mut rgba = vec![0u8; SIZE * SIZE * 4];
-    let radius = 12.0f32;
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            // Rounded-square mask.
-            let fx = x as f32 + 0.5;
-            let fy = y as f32 + 0.5;
-            let cx = fx.clamp(radius, SIZE as f32 - radius);
-            let cy = fy.clamp(radius, SIZE as f32 - radius);
-            let inside = (fx - cx).powi(2) + (fy - cy).powi(2) <= radius * radius;
-            if !inside {
-                continue;
-            }
-            let i = (y * SIZE + x) * 4;
-            rgba[i..i + 4].copy_from_slice(&[ar, ag, ab, 255]);
-        }
-    }
-    let scale = 4;
-    let glyph_w = 5 * scale;
-    let gap = scale;
-    let total_w = glyph_w * 2 + gap;
-    let x0 = (SIZE - total_w) / 2;
-    let y0 = (SIZE - 7 * scale) / 2;
-    for (gi, glyph) in [B, ONE].iter().enumerate() {
-        let gx = x0 + gi * (glyph_w + gap);
-        for (row, line) in glyph.iter().enumerate() {
-            for (col, ch) in line.chars().enumerate() {
-                if ch != '1' {
-                    continue;
-                }
-                for dy in 0..scale {
-                    for dx in 0..scale {
-                        let x = gx + col * scale + dx;
-                        let y = y0 + row * scale + dy;
-                        let i = (y * SIZE + x) * 4;
-                        rgba[i..i + 4].copy_from_slice(&[dr, dg, db, 255]);
-                    }
-                }
-            }
-        }
-    }
-    Arc::new(IconData {
-        rgba,
-        width: SIZE as u32,
-        height: SIZE as u32,
-    })
+/// The window icon: the launcher logo embedded into the binary. Returns
+/// `None` only if the embedded PNG cannot be decoded (it is checked by a test).
+pub fn app_icon() -> Option<Arc<IconData>> {
+    const PNG: &[u8] = include_bytes!("../../assets/icon-256.png");
+    let img = image::load_from_memory_with_format(PNG, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let (width, height) = img.dimensions();
+    Some(Arc::new(IconData {
+        rgba: img.into_raw(),
+        width,
+        height,
+    }))
 }
 
 /// A row exactly one button high whose contents are aligned to the right edge.
@@ -464,4 +418,13 @@ pub fn right_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         add,
     )
     .inner
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn embedded_icon_decodes() {
+        let icon = super::app_icon().expect("icon must decode");
+        assert_eq!((icon.width, icon.height), (256, 256));
+    }
 }

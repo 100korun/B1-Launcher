@@ -21,13 +21,17 @@ fn main() -> eframe::Result {
         Err(e) => (Config::default(), Some(e.to_string())),
     };
 
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_title("B1 Launcher")
+        .with_app_id("b1-launcher")
+        .with_inner_size([1120.0, 720.0])
+        .with_min_inner_size([880.0, 560.0]);
+    if let Some(icon) = ui::widgets::app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("B1 Launcher")
-            .with_app_id("b1-launcher")
-            .with_inner_size([1120.0, 720.0])
-            .with_min_inner_size([880.0, 560.0])
-            .with_icon(ui::widgets::app_icon()),
+        viewport,
+        centered: true,
         ..Default::default()
     };
 
