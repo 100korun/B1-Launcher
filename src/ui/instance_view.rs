@@ -2,15 +2,25 @@
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 
-use super::{browse_tab, instance_settings, logs_tab, mods_tab, sidebar, theme, widgets};
+use super::{browse_tab, instance_settings, logs_tab, mods_tab, theme, widgets};
 use crate::app::{App, RunStatus, Tab};
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(instance) = app.selected_instance().cloned() else {
+        if app.tab == Tab::Appearance {
+            ui.label(
+                RichText::new("Фон и оформление")
+                    .font(theme::heading(theme::FONT_TITLE))
+                    .color(theme::TEXT),
+            );
+            ui.add_space(theme::SPACE_LG);
+            super::background::page(app, ui);
+            return;
+        }
         widgets::empty_state(
             ui,
             "Добро пожаловать в B1 Launcher",
-            "Создайте сборку кнопкой «+ Новая сборка» слева",
+            "Создайте сборку кнопкой «+» слева",
         );
         return;
     };
@@ -20,42 +30,64 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         (state.status.clone(), state.last_error.clone())
     };
 
-    // Header: name and badges on the left, play button on the right.
+    // Header: name, version line and last launch on the left; actions right.
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = theme::SPACE_XS;
             ui.label(
                 RichText::new(&instance.name)
                     .font(theme::heading(theme::FONT_TITLE))
                     .color(theme::TEXT),
             );
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = theme::SPACE_XS;
-                widgets::badge(
-                    ui,
-                    format!("Minecraft {}", instance.mc_version),
-                    theme::TEXT_DIM,
-                );
-                let loader = match &instance.loader_version {
-                    Some(v) => format!("{} {v}", instance.loader.label()),
-                    None => instance.loader.label().to_string(),
-                };
-                widgets::badge(ui, loader, sidebar::loader_color(instance.loader));
-            });
+            let version = match &instance.loader_version {
+                Some(v) => format!(
+                    "Minecraft {} · {} {v}",
+                    instance.mc_version,
+                    instance.loader.label()
+                ),
+                None => format!("Minecraft {}", instance.mc_version),
+            };
+            ui.label(RichText::new(version).color(theme::TEXT_DIM));
+            ui.add_space(theme::SPACE_SM);
+            let played = match instance.last_played {
+                Some(ts) => format!("Последний запуск: {}", widgets::format_when(ts)),
+                None => "Ещё не запускалась".into(),
+            };
+            ui.label(
+                RichText::new(played)
+                    .color(theme::TEXT_FAINT)
+                    .size(theme::FONT_SMALL),
+            );
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            let play = Some(widgets::Icon::Play);
             match &status {
                 RunStatus::Idle => {
-                    if widgets::big_button(ui, "Играть", theme::ACCENT, theme::ON_ACCENT, true)
-                        .clicked()
+                    if widgets::big_button(
+                        ui,
+                        play,
+                        "Играть",
+                        theme::ACCENT,
+                        theme::ON_ACCENT,
+                        true,
+                    )
+                    .clicked()
                     {
                         app.launch(&id);
                     }
                 }
                 RunStatus::Preparing { .. } => {
-                    widgets::big_button(ui, "Запуск…", theme::ACCENT, theme::ON_ACCENT, false);
+                    widgets::big_button(
+                        ui,
+                        None,
+                        "Запуск…",
+                        theme::ACCENT,
+                        theme::ON_ACCENT,
+                        false,
+                    );
                 }
                 RunStatus::Running => {
-                    if widgets::big_button(ui, "Остановить", theme::DANGER, theme::TEXT, true)
+                    if widgets::big_button(ui, None, "Остановить", theme::DANGER, theme::TEXT, true)
                         .on_hover_text("Принудительно закрыть игру")
                         .clicked()
                     {
@@ -63,7 +95,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     }
                 }
             }
-            if widgets::button(ui, "Открыть папку")
+            if widgets::icon_button(ui, widgets::Icon::Folder)
                 .on_hover_text("Открыть папку сборки")
                 .clicked()
             {
@@ -82,7 +114,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     ui.add_space(theme::SPACE);
 
-    tabs(app, ui, instance.loader.supports_mods());
+    let mod_count = app.state(&id).mods.list.ready().map(Vec::len);
+    tabs(app, ui, instance.loader.supports_mods(), mod_count);
     ui.add_space(theme::SPACE_SM);
 
     match app.tab {
@@ -90,6 +123,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         Tab::Browse => browse_tab::show(app, ui, &id),
         Tab::Settings => instance_settings::show(app, ui, &id),
         Tab::Logs => logs_tab::show(app, ui, &id),
+        Tab::Appearance => super::background::page(app, ui),
     }
 }
 
@@ -144,7 +178,7 @@ fn format_eta(secs: f64) -> String {
     }
 }
 
-fn tabs(app: &mut App, ui: &mut Ui, mods: bool) {
+fn tabs(app: &mut App, ui: &mut Ui, mods: bool, mod_count: Option<usize>) {
     let mut items = Vec::new();
     if mods {
         items.push((Tab::Mods, "Моды"));
@@ -152,31 +186,58 @@ fn tabs(app: &mut App, ui: &mut Ui, mods: bool) {
     }
     items.push((Tab::Settings, "Настройки сборки"));
     items.push((Tab::Logs, "Логи"));
+    items.push((Tab::Appearance, "Фон и оформление"));
     if !items.iter().any(|(t, _)| *t == app.tab) {
         app.tab = Tab::Logs;
     }
+    let mut underline = None;
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::SPACE_LG;
         for (tab, label) in items {
             let selected = app.tab == tab;
             let text = if selected {
-                RichText::new(label).color(theme::TEXT).strong()
+                RichText::new(label)
+                    .font(theme::heading(theme::FONT_BODY))
+                    .color(theme::TEXT)
             } else {
                 RichText::new(label).color(theme::TEXT_DIM)
             };
-            let response = ui.add(egui::Button::new(text).frame(false));
+            let response = ui
+                .scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = theme::SPACE_XS + 2.0;
+                    let r = ui.add(egui::Button::new(text).frame(false));
+                    if tab == Tab::Mods
+                        && let Some(n) = mod_count.filter(|n| *n > 0)
+                    {
+                        widgets::count_badge(ui, n);
+                    }
+                    r
+                })
+                .response;
+            let response = response.interact(egui::Sense::click());
             if selected {
-                let r = response.rect;
-                ui.painter().hline(
-                    r.x_range(),
-                    r.bottom() + theme::SPACE_XS,
-                    egui::Stroke::new(theme::STROKE_THICK, theme::ACCENT),
-                );
+                underline = Some(response.rect.x_range());
             }
             if response.clicked() {
                 app.tab = tab;
             }
-            ui.add_space(theme::SPACE_SM);
         }
     });
-    ui.separator();
+    // Full-width rule under the tabs, with the active tab's accent on it.
+    let y = ui.cursor().top() + theme::SPACE_XS;
+    let margin = f32::from(theme::PANEL_MARGIN + 8);
+    let rect = ui.max_rect();
+    ui.painter().hline(
+        (rect.left() - margin)..=(rect.right() + margin),
+        y,
+        egui::Stroke::new(theme::STROKE, theme::BORDER),
+    );
+    if let Some(x) = underline {
+        ui.painter().hline(
+            x,
+            y - theme::STROKE_THICK / 2.0,
+            egui::Stroke::new(theme::STROKE_THICK, theme::ACCENT),
+        );
+    }
+    ui.add_space(theme::SPACE_XS + theme::STROKE);
 }

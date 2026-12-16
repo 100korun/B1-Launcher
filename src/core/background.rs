@@ -43,6 +43,8 @@ pub struct Appearance {
     pub blur: u8,
     /// Opacity of the sidebar and main panel over the background, percent.
     pub panel_opacity: u8,
+    /// Last imported image, offered again after switching to a preset.
+    pub custom_image: Option<String>,
 }
 
 impl Default for Appearance {
@@ -52,6 +54,7 @@ impl Default for Appearance {
             dim: 10,
             blur: 0,
             panel_opacity: 55,
+            custom_image: None,
         }
     }
 }
@@ -281,6 +284,7 @@ mod tests {
             dim: 200,
             blur: 99,
             panel_opacity: 0,
+            custom_image: None,
         };
         a.sanitize();
         assert_eq!(

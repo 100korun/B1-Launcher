@@ -162,6 +162,8 @@ pub enum Tab {
     Browse,
     Settings,
     Logs,
+    /// Window background; global, but reachable from every instance.
+    Appearance,
 }
 
 struct CtxWaker(egui::Context);

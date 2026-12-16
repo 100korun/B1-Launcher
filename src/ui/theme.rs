@@ -35,11 +35,15 @@ pub const WARNING: Color32 = Color32::from_rgb(0xD2, 0x99, 0x22);
 pub const INFO: Color32 = Color32::from_rgb(0x58, 0xA6, 0xFF);
 
 pub const BADGE_BG: Color32 = Color32::from_rgb(0x2A, 0x2F, 0x3A);
-pub const BADGE_VANILLA: Color32 = Color32::from_rgb(0x7E, 0xC8, 0x8A);
-pub const BADGE_FABRIC: Color32 = Color32::from_rgb(0xD6, 0xB0, 0x7C);
-pub const BADGE_QUILT: Color32 = Color32::from_rgb(0xB3, 0x9D, 0xF5);
 
 pub const MODAL_BACKDROP: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 160);
+/// Light wash over hovered / selected rows; works over any background.
+pub const HOVER_OVERLAY: Color32 = Color32::from_rgba_premultiplied(14, 14, 14, 14);
+pub const SELECTED_OVERLAY: Color32 = Color32::from_rgba_premultiplied(24, 24, 24, 24);
+/// Translucent card over the background (content blocks in the main area).
+pub const SURFACE: Color32 = Color32::from_rgba_premultiplied(17, 18, 21, 215);
+/// Dark chip over thumbnails.
+pub const CHIP_BG: Color32 = Color32::from_rgba_premultiplied(10, 11, 13, 200);
 pub const SHADOW: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 110);
 
 // ---- Sizes & spacing --------------------------------------------------------
@@ -60,7 +64,7 @@ pub const CARD_MARGIN: i8 = 12;
 pub const BADGE_MARGIN_X: i8 = 6;
 pub const BADGE_MARGIN_Y: i8 = 2;
 
-pub const PLAY_BUTTON_SIZE: Vec2 = Vec2::new(200.0, 52.0);
+pub const PLAY_BUTTON_SIZE: Vec2 = Vec2::new(132.0, ACTION_HEIGHT);
 pub const BUTTON_HEIGHT: f32 = 32.0;
 pub const ROW_HEIGHT: f32 = 44.0;
 pub const PROGRESS_HEIGHT: f32 = 8.0;
@@ -82,8 +86,27 @@ pub const SELECTION_BAR_WIDTH: f32 = 3.0;
 /// Brightness change of custom buttons on hover / press.
 pub const HOVER_GAIN: f32 = 1.15;
 pub const PRESS_GAIN: f32 = 0.85;
-/// Square icon buttons (settings gear).
+/// Square framed icon buttons (folder next to "Играть").
 pub const ICON_BUTTON: f32 = BUTTON_HEIGHT + 4.0;
+/// Small frameless icon buttons.
+pub const ICON_GHOST: f32 = 24.0;
+/// Drawn icon glyph size and line width.
+pub const ICON_GLYPH: f32 = 15.0;
+pub const ICON_STROKE: f32 = 1.4;
+/// Account avatar tile and the logo in the sidebar header.
+pub const AVATAR: f32 = 30.0;
+pub const LOGO: f32 = 24.0;
+/// Height of the "Играть" button and the folder button next to it.
+pub const ACTION_HEIGHT: f32 = 36.0;
+/// Appearance page: max content width, preset cards, slider rows.
+pub const APPEARANCE_WIDTH: f32 = 760.0;
+pub const PRESET_MIN_WIDTH: f32 = 150.0;
+pub const PRESET_THUMB: f32 = 78.0;
+pub const PRESET_LABEL: f32 = 38.0;
+pub const SLIDER_LABEL_WIDTH: f32 = 210.0;
+pub const SLIDER_VALUE_WIDTH: f32 = 56.0;
+/// Compact instance row in the sidebar.
+pub const INSTANCE_ROW_HEIGHT: f32 = 46.0;
 /// Icon size in the installed mods list.
 pub const MOD_ROW_ICON: f32 = ICON_SM + 8.0;
 /// Gap between the toggle knob and its track.
@@ -100,11 +123,14 @@ pub const COMBO_LIST_HEIGHT: f32 = BUTTON_HEIGHT * 10.0;
 // ---- Text -------------------------------------------------------------------
 
 pub const FONT_SMALL: f32 = 12.0;
+pub const FONT_TINY: f32 = 10.5;
 pub const FONT_BODY: f32 = 14.0;
 pub const FONT_BUTTON: f32 = 14.0;
 pub const FONT_HEADING: f32 = 22.0;
-pub const FONT_TITLE: f32 = 28.0;
-pub const FONT_PLAY: f32 = 20.0;
+pub const FONT_BRAND: f32 = 15.0;
+pub const FONT_ROW: f32 = 13.5;
+pub const FONT_TITLE: f32 = 24.0;
+pub const FONT_PLAY: f32 = 14.5;
 pub const FONT_MONO: f32 = 12.5;
 
 /// Family for headings; falls back to the regular font when no bold face exists.
@@ -279,6 +305,15 @@ pub fn central_frame(opacity: f32) -> egui::Frame {
     egui::Frame::new()
         .fill(BG.gamma_multiply(opacity))
         .inner_margin(Margin::symmetric(PANEL_MARGIN + 8, PANEL_MARGIN))
+}
+
+/// Translucent block over the window background (appearance page, lists).
+pub fn surface_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(SURFACE)
+        .stroke(Stroke::new(STROKE, BORDER))
+        .corner_radius(CornerRadius::same(RADIUS_LG))
+        .inner_margin(Margin::same(PANEL_MARGIN + 4))
 }
 
 /// Frame for cards and grouped blocks.

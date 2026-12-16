@@ -51,9 +51,10 @@ pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
     )
 }
 
-/// The big "Играть" button. Draws itself so hover/press states use theme colors.
+/// The "Играть" button. Draws itself so hover/press states use theme colors.
 pub fn big_button(
     ui: &mut Ui,
+    icon: Option<Icon>,
     text: &str,
     fill: Color32,
     text_color: Color32,
@@ -81,12 +82,29 @@ pub fn big_button(
             theme::TEXT_FAINT
         };
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(theme::RADIUS_LG), fill);
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            text,
+            .rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
+        let galley = ui.painter().layout_no_wrap(
+            text.to_string(),
             theme::heading(theme::FONT_PLAY),
+            text_color,
+        );
+        let icon_w = if icon.is_some() {
+            theme::ICON_GLYPH * 0.75 + theme::SPACE_SM
+        } else {
+            0.0
+        };
+        let left = rect.center().x - (galley.size().x + icon_w) / 2.0;
+        if let Some(icon) = icon {
+            let size = theme::ICON_GLYPH * 0.75;
+            let r = egui::Rect::from_min_size(
+                egui::pos2(left, rect.center().y - size / 2.0),
+                egui::Vec2::splat(size),
+            );
+            paint_icon(ui.painter(), r, icon, text_color);
+        }
+        ui.painter().galley(
+            egui::pos2(left + icon_w, rect.center().y - galley.size().y / 2.0),
+            galley,
             text_color,
         );
     }
@@ -111,8 +129,95 @@ fn darken(c: Color32) -> Color32 {
     c.gamma_multiply(theme::PRESS_GAIN)
 }
 
-/// Square button with a painted gear icon.
-pub fn gear_button(ui: &mut Ui) -> Response {
+/// Line icons drawn with the painter, so no icon font is needed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Gear,
+    Folder,
+    Plus,
+    Import,
+    Upload,
+    UpDown,
+    Image,
+    Play,
+}
+
+/// Draws `icon` inside the square `rect`.
+pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
+    let p = |x: f32, y: f32| rect.min + egui::vec2(x, y) * rect.size();
+    let stroke = Stroke::new(theme::ICON_STROKE, color);
+    let line = |pts: &[(f32, f32)]| {
+        let points = pts.iter().map(|&(x, y)| p(x, y)).collect();
+        painter.add(egui::Shape::line(points, stroke));
+    };
+    match icon {
+        Icon::Gear => {
+            let c = rect.center();
+            let r = rect.height() * 0.36;
+            let teeth = Stroke::new(r * 0.38, color);
+            for i in 0..8 {
+                let angle = i as f32 * std::f32::consts::TAU / 8.0;
+                let dir = egui::vec2(angle.cos(), angle.sin());
+                painter.line_segment([c + dir * r * 0.7, c + dir * r * 1.2], teeth);
+            }
+            painter.circle_stroke(c, r * 0.72, Stroke::new(r * 0.4, color));
+        }
+        Icon::Folder => {
+            let pts = [
+                (0.1, 0.22),
+                (0.4, 0.22),
+                (0.5, 0.33),
+                (0.9, 0.33),
+                (0.9, 0.8),
+                (0.1, 0.8),
+            ];
+            let points = pts.iter().map(|&(x, y)| p(x, y)).collect();
+            painter.add(egui::Shape::closed_line(points, stroke));
+        }
+        Icon::Plus => {
+            line(&[(0.5, 0.18), (0.5, 0.82)]);
+            line(&[(0.18, 0.5), (0.82, 0.5)]);
+        }
+        Icon::Import => {
+            line(&[(0.5, 0.12), (0.5, 0.64)]);
+            line(&[(0.28, 0.43), (0.5, 0.65), (0.72, 0.43)]);
+            line(&[(0.18, 0.86), (0.82, 0.86)]);
+        }
+        Icon::Upload => {
+            line(&[(0.5, 0.2), (0.5, 0.72)]);
+            line(&[(0.28, 0.42), (0.5, 0.2), (0.72, 0.42)]);
+            line(&[(0.18, 0.86), (0.82, 0.86)]);
+        }
+        Icon::UpDown => {
+            line(&[(0.3, 0.4), (0.5, 0.2), (0.7, 0.4)]);
+            line(&[(0.3, 0.6), (0.5, 0.8), (0.7, 0.6)]);
+        }
+        Icon::Image => {
+            let frame = egui::Rect::from_min_max(p(0.1, 0.18), p(0.9, 0.82));
+            painter.rect_stroke(
+                frame,
+                CornerRadius::same(theme::RADIUS_SM / 2),
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            line(&[
+                (0.16, 0.74),
+                (0.4, 0.5),
+                (0.58, 0.66),
+                (0.68, 0.57),
+                (0.86, 0.74),
+            ]);
+            painter.circle_filled(p(0.66, 0.36), rect.width() * 0.06, color);
+        }
+        Icon::Play => {
+            let points = vec![p(0.28, 0.18), p(0.82, 0.5), p(0.28, 0.82)];
+            painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+        }
+    }
+}
+
+/// Square framed button with an icon (folder, settings…).
+pub fn icon_button(ui: &mut Ui, icon: Icon) -> Response {
     let size = egui::vec2(theme::ICON_BUTTON, theme::ICON_BUTTON);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
@@ -129,19 +234,105 @@ pub fn gear_button(ui: &mut Ui) -> Response {
         } else {
             theme::TEXT_DIM
         };
-        let c = rect.center();
-        let r = rect.height() * 0.28;
-        let stroke = Stroke::new(r * 0.38, color);
-        for i in 0..8 {
-            let angle = i as f32 * std::f32::consts::TAU / 8.0;
-            let dir = egui::vec2(angle.cos(), angle.sin());
-            ui.painter()
-                .line_segment([c + dir * r * 0.7, c + dir * r * 1.25], stroke);
-        }
-        ui.painter()
-            .circle_stroke(c, r * 0.72, Stroke::new(r * 0.45, color));
+        let icon_rect =
+            egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::ICON_GLYPH));
+        paint_icon(ui.painter(), icon_rect, icon, color);
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Small frameless icon button (sidebar header, account bar).
+pub fn ghost_icon_button(ui: &mut Ui, icon: Icon) -> Response {
+    let size = egui::Vec2::splat(theme::ICON_GHOST);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        if response.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(theme::RADIUS_SM),
+                theme::HOVER_OVERLAY,
+            );
+        }
+        let color = if response.hovered() {
+            theme::TEXT
+        } else {
+            theme::TEXT_DIM
+        };
+        let icon_rect =
+            egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::ICON_GLYPH));
+        paint_icon(ui.painter(), icon_rect, icon, color);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Button with a leading icon and a label.
+pub fn icon_text_button(
+    ui: &mut Ui,
+    icon: Icon,
+    text: &str,
+    fill: Color32,
+    text_color: Color32,
+    stroke: Stroke,
+    height: f32,
+) -> Response {
+    let galley = ui.painter().layout_no_wrap(
+        text.to_string(),
+        theme::body(theme::FONT_BUTTON),
+        text_color,
+    );
+    let pad = theme::SPACE;
+    let gap = theme::SPACE_SM - 2.0;
+    let width = pad * 2.0 + theme::ICON_GLYPH + gap + galley.size().x;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if response.is_pointer_button_down_on() {
+            darken(fill)
+        } else if response.hovered() {
+            lighten(fill)
+        } else {
+            fill
+        };
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(theme::RADIUS),
+            fill,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+        let icon_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + pad, rect.center().y - theme::ICON_GLYPH / 2.0),
+            egui::Vec2::splat(theme::ICON_GLYPH),
+        );
+        let icon_size = if icon == Icon::Play { 0.75 } else { 1.0 };
+        paint_icon(
+            ui.painter(),
+            egui::Rect::from_center_size(icon_rect.center(), icon_rect.size() * icon_size),
+            icon,
+            text_color,
+        );
+        let text_pos = egui::pos2(
+            icon_rect.right() + gap,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        ui.painter().galley(text_pos, galley, text_color);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The settings gear button.
+pub fn gear_button(ui: &mut Ui) -> Response {
+    ghost_icon_button(ui, Icon::Gear)
+}
+
+/// The launcher logo from the embedded PNG.
+pub fn logo(ui: &mut Ui, size: f32) -> Response {
+    ui.add(
+        egui::Image::from_bytes(
+            "bytes://b1-logo.png",
+            include_bytes!("../../assets/icon-256.png").as_slice(),
+        )
+        .fit_to_exact_size(egui::Vec2::splat(size)),
+    )
 }
 
 /// Project icon loaded by URL, or a letter placeholder.
@@ -406,6 +597,36 @@ pub fn app_icon() -> Option<Arc<IconData>> {
         width,
         height,
     }))
+}
+
+/// Small green pill with a number (mod count on the tab).
+pub fn count_badge(ui: &mut Ui, n: usize) {
+    let text = RichText::new(n.to_string())
+        .color(theme::ACCENT)
+        .size(theme::FONT_SMALL);
+    egui::Frame::new()
+        .fill(theme::ACCENT_DIM)
+        .corner_radius(CornerRadius::same(theme::RADIUS_LG))
+        .inner_margin(Margin::symmetric(theme::BADGE_MARGIN_X, 0))
+        .show(ui, |ui| ui.add(egui::Label::new(text).selectable(false)));
+}
+
+/// "сегодня, 21:40", "вчера, 21:40" or "12.12.2026" in local time.
+pub fn format_when(unix: u64) -> String {
+    let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+    let Ok(at) = time::OffsetDateTime::from_unix_timestamp(unix as i64) else {
+        return String::new();
+    };
+    let at = at.to_offset(offset);
+    let today = time::OffsetDateTime::now_utc().to_offset(offset).date();
+    let clock = format!("{:02}:{:02}", at.hour(), at.minute());
+    if at.date() == today {
+        format!("сегодня, {clock}")
+    } else if today.previous_day() == Some(at.date()) {
+        format!("вчера, {clock}")
+    } else {
+        format!("{:02}.{:02}.{}", at.day(), u8::from(at.month()), at.year())
+    }
 }
 
 /// Size in megabytes for the UI, e.g. "412,5 МБ".

@@ -28,6 +28,7 @@ futures = "0.3"
 uuid = { version = "1", features = ["serde"] }
 directories = "6"
 tracing = "0.1"
+time = { version = "0.3", features = ["local-offset"] }
 rfd = "0.18"
 open = "5"
 self_update = { version = "1.4", default-features = false, features = ["reqwest", "rustls", "github", "checksums", "archive-zip", "compression-zip-deflate", "archive-tar", "compression-tar-gz"] }
