@@ -38,6 +38,10 @@ pub enum Dialog {
     History {
         instance_id: String,
     },
+    ConfirmRestore {
+        instance_id: String,
+        snapshot: crate::core::snapshot::SnapshotInfo,
+    },
 }
 
 pub struct NewInstanceForm {
@@ -170,6 +174,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             crate::core::i18n::t("История сборки", "Instance history"),
             theme::DIALOG_WIDE,
         ),
+        Dialog::ConfirmRestore { .. } => (
+            crate::core::i18n::t("Вернуть сборку?", "Roll the instance back?"),
+            theme::DIALOG_WIDTH,
+        ),
     };
     let modal = egui::Modal::new(egui::Id::unique("dialog"))
         .frame(theme::dialog_frame())
@@ -205,6 +213,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::History { instance_id } => {
                     close_if(super::crash_dialog::history(app, ui, instance_id))
                 }
+                Dialog::ConfirmRestore {
+                    instance_id,
+                    snapshot,
+                } => close_if(super::crash_dialog::confirm_restore(
+                    app,
+                    ui,
+                    instance_id,
+                    snapshot,
+                )),
             }
         });
     // The click that opened the dialog must not count as a click outside it.

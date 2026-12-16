@@ -96,7 +96,10 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
         .cloned()
         .unwrap_or_default();
     let filter = app.state(id).mods.filter.to_lowercase();
-    let busy = app.state(id).mods.busy || app.state(id).mods.updating;
+    let busy = {
+        let state = app.state(id);
+        state.mods.busy || state.mods.updating || state.restoring
+    };
 
     let mut action = None;
     let shown: Vec<&InstalledMod> = list
@@ -144,6 +147,7 @@ enum Action {
 }
 
 fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
+    let locked = locked || app.state(id).restoring;
     let (checking, updating, n_updates, has_list) = {
         let m = &app.state(id).mods;
         (

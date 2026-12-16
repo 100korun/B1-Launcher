@@ -222,6 +222,8 @@ pub enum Event {
     JavaPicked(PathBuf),
     CrashDiagnosed {
         instance_id: String,
+        /// The launch this diagnosis is about (`InstanceState::launched_at`).
+        launched_at: u64,
         diagnosis: Diagnosis,
     },
     SnapshotsListed {
@@ -577,7 +579,14 @@ async fn handle(cmd: Command, ctx: &Ctx) {
         } => {
             let ctx = ctx.clone();
             tokio::spawn(async move {
-                take_snapshot(&ctx, &instance.id, snapshot::Reason::Install { title }).await;
+                let paths = ctx.paths.clone();
+                let (id, played) = (instance.id.clone(), instance.last_played);
+                let taken =
+                    run_blocking(move || snapshot::create_for_install(&paths, &id, title, played))
+                        .await;
+                if let Err(e) = taken {
+                    snapshot_failed(&ctx, &e);
+                }
                 let result =
                     manage::install(&ctx.net, &ctx.paths, &instance, &project_id, &installed)
                         .await
@@ -813,15 +822,21 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                     Ok(crash::analyze(&input, &index))
                 })
                 .await;
-                match result {
-                    Ok(diagnosis) => ctx.events.send(Event::CrashDiagnosed {
-                        instance_id: instance.id,
-                        diagnosis,
-                    }),
-                    Err(e) => ctx
-                        .events
-                        .error(crate::core::i18n::t("Разбор вылета", "Crash analysis"), &e),
-                }
+                let diagnosis = result.unwrap_or_else(|e| {
+                    ctx.events
+                        .error(crate::core::i18n::t("Разбор вылета", "Crash analysis"), &e);
+                    // Still answer, so the UI stops waiting.
+                    Diagnosis {
+                        exit_code,
+                        causes: vec![crash::Cause::Unknown],
+                        ..Default::default()
+                    }
+                });
+                ctx.events.send(Event::CrashDiagnosed {
+                    instance_id: instance.id,
+                    launched_at,
+                    diagnosis,
+                });
             });
         }
         Command::ListSnapshots { instance_id } => {
@@ -924,11 +939,15 @@ async fn take_snapshot(ctx: &Ctx, instance_id: &str, reason: snapshot::Reason) {
     let paths = ctx.paths.clone();
     let id = instance_id.to_string();
     if let Err(e) = run_blocking(move || snapshot::create(&paths, &id, reason)).await {
-        ctx.events.error(
-            crate::core::i18n::t("Снимок сборки", "Instance snapshot"),
-            &e,
-        );
+        snapshot_failed(ctx, &e);
     }
+}
+
+fn snapshot_failed(ctx: &Ctx, e: &LauncherError) {
+    ctx.events.error(
+        crate::core::i18n::t("Снимок сборки", "Instance snapshot"),
+        e,
+    );
 }
 
 /// Replaces characters that are invalid in file names.

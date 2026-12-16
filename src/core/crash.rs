@@ -357,12 +357,16 @@ impl Cause {
             .into(),
             Self::HeapTooLarge => t(
                 "Уменьшите память (RAM) в настройках: столько свободной памяти в системе нет, или выбрана 32-битная Java.",
-                "Lower the memory (RAM) in the settings: the system has no that much free memory, or a 32-bit Java is selected.",
+                "Lower the memory (RAM) in the settings: the system does not have that much free memory, or a 32-bit Java is selected.",
             )
             .into(),
-            Self::JavaTooOld { .. } => t(
-                "В настройках выберите автоматическую Java: лаунчер сам скачает нужную версию.",
-                "Choose automatic Java in the settings: the launcher will download the right version.",
+            Self::JavaTooOld { needed: Some(n) } => crate::tr!(
+                "Если в настройках указана своя Java, выберите автоматическую. Если ошибка повторится, значит Java {n} нужна моду, а не самой игре: установите Java {n} (например, с adoptium.net) и укажите путь к ней в настройках сборки.",
+                "If a custom Java is set in the settings, switch to automatic. If the error comes back, a mod needs Java {n} rather than the game itself: install Java {n} (for example from adoptium.net) and set its path in the instance settings."
+            ),
+            Self::JavaTooOld { needed: None } => t(
+                "Если в настройках указана своя Java, выберите автоматическую. Если ошибка повторится, более новая Java нужна моду: установите её и укажите путь в настройках сборки.",
+                "If a custom Java is set in the settings, switch to automatic. If the error comes back, a mod needs a newer Java: install it and set its path in the instance settings.",
             )
             .into(),
             Self::GraphicsDriver => t(
@@ -541,7 +545,20 @@ pub fn analyze(input: &CrashInput, index: &ModIndex) -> Diagnosis {
     let headers: Vec<&str> = block.iter().filter_map(|l| exception_header(l)).collect();
     let root = headers.last().map(|h| clip(h, 300));
 
-    if all.iter().any(|l| l.contains("java.lang.OutOfMemoryError")) {
+    // A caught OutOfMemoryError logged as a warning (a resource pack that
+    // was too big) did not end the game.
+    const OOM: &str = "java.lang.OutOfMemoryError";
+    let fatal_oom = block
+        .iter()
+        .chain(&report)
+        .chain(&jvm)
+        .any(|l| l.contains(OOM))
+        || log.iter().any(|l| {
+            l.contains(OOM)
+                && (l.contains("Exception in thread")
+                    || log_thread_level(l).is_some_and(|(_, level)| is_error(level)))
+        });
+    if fatal_oom {
         causes.push(Cause::OutOfMemory);
     }
     if all.iter().any(|l| {
@@ -567,7 +584,8 @@ pub fn analyze(input: &CrashInput, index: &ModIndex) -> Diagnosis {
         causes.push(Cause::NativeCrash { library: None });
     }
 
-    let mixin_mods = mixin_failures(&all, index);
+    let loud = loud_lines(&all);
+    let mixin_mods = mixin_failures(&loud, index);
     if !mixin_mods.is_empty()
         || block
             .iter()
@@ -631,7 +649,16 @@ pub fn analyze(input: &CrashInput, index: &ModIndex) -> Diagnosis {
         }
     }
 
-    if let Some(file) = broken_config(&all) {
+    // Many mods log a config they could not parse and write a fresh one; it
+    // counts when it is the fatal error, or when there is no fatal trace.
+    let config = broken_config(&block).or_else(|| {
+        if block.is_empty() {
+            broken_config(&loud)
+        } else {
+            None
+        }
+    });
+    if let Some(file) = config {
         causes.push(Cause::BrokenConfig { file });
     }
 
@@ -755,18 +782,42 @@ fn last_trace<'a>(log: &[&'a str]) -> Option<Vec<&'a str>> {
         } else {
             log[start]
         };
-        let harmless = match log_thread_level(message) {
-            Some((thread, level)) => {
-                !matches!(level, "ERROR" | "FATAL") || !matches!(thread, "main" | "Render thread")
-            }
-            // Plain stderr ("Exception in thread "main" ..."): it counts.
-            None => false,
-        };
+        // Java's own report of an uncaught exception ends the thread.
+        let uncaught = log[start].trim_start().starts_with("Exception in thread");
+        let harmless = !uncaught
+            && match log_thread_level(message) {
+                Some((thread, level)) => {
+                    !is_error(level) || !matches!(thread, "main" | "Render thread")
+                }
+                // Plain stderr ("Exception in thread "main" ..."): it counts.
+                None => false,
+            };
         if !harmless {
             return Some(log[start..=end].to_vec());
         }
         limit = start;
     }
+}
+
+fn is_error(level: &str) -> bool {
+    matches!(level, "ERROR" | "FATAL")
+}
+
+/// Lines that are not below error level. Lines without a level (an
+/// exception and its frames under a log message) take the level of the
+/// message above them.
+fn loud_lines<'a>(lines: &[&'a str]) -> Vec<&'a str> {
+    let mut quiet = false;
+    lines
+        .iter()
+        .copied()
+        .filter(|line| {
+            if let Some((_, level)) = log_thread_level(line) {
+                quiet = !is_error(level);
+            }
+            !quiet
+        })
+        .collect()
 }
 
 /// `[12:00:00] [Render thread/ERROR]: text` → `("Render thread", "ERROR")`.
@@ -850,6 +901,12 @@ fn native_crash(lines: &[&str]) -> Option<Option<String>> {
         .position(|l| l.contains("Problematic frame:"))
         .and_then(|i| lines.get(i + 1))
         .and_then(|l| {
+            // `# C  [lib.dll+0x..]` is native code; `# J ...` / `# j ...`
+            // is Java code, whose brackets hold an address, not a library.
+            let kind = l.trim_start_matches('#').trim_start();
+            if !(kind.starts_with("C ") || kind.starts_with("V ")) {
+                return None;
+            }
             let start = l.find('[')? + 1;
             let rest = &l[start..];
             let end = rest.find(['+', ']'])?;
@@ -869,7 +926,7 @@ fn mixin_failures(lines: &[&str], index: &ModIndex) -> Vec<usize> {
     let mut found = Vec::new();
     for line in lines {
         let lower = line.to_ascii_lowercase();
-        if !lower.contains("mixin") || line.contains("/WARN]") || line.contains("/INFO]") {
+        if !lower.contains("mixin") {
             continue;
         }
         let failed = [
@@ -913,9 +970,13 @@ fn mixin_configs(line: &str) -> Vec<&str> {
     let mut out = Vec::new();
     for (end, _) in line.match_indices(".json") {
         let end = end + ".json".len();
+        // Byte index after the last character that cannot be in a file name
+        // (it may be several bytes long: “, », NBSP).
         let start = line[..end]
-            .rfind(|c: char| !(c.is_alphanumeric() || "._-".contains(c)))
-            .map_or(0, |i| i + 1);
+            .char_indices()
+            .rev()
+            .find(|(_, c)| !(c.is_alphanumeric() || "._-".contains(*c)))
+            .map_or(0, |(i, c)| i + c.len_utf8());
         let token = &line[start..end];
         if token.contains("mixin") {
             out.push(token);
@@ -1388,6 +1449,95 @@ java.lang.IllegalStateException: x
         assert_eq!(
             analyze(&input(log), &index()).suspects[0].file_name,
             "plain.jar"
+        );
+    }
+
+    #[test]
+    fn non_ascii_around_mixin_configs_does_not_panic() {
+        for line in [
+            "[main/ERROR]: Mixin failed “sodium.mixins.json”",
+            "[main/ERROR]: Mixin apply failed «sodium.mixins.json» → x",
+            "[main/ERROR]: Mixin failed\u{a0}sodium.mixins.json",
+            "[main/ERROR]: Mixin failed ✓.json",
+        ] {
+            let d = analyze(&input(line), &index());
+            assert!(!d.causes.is_empty(), "{line}");
+        }
+        let d = analyze(
+            &input("[main/ERROR]: Mixin failed «sodium.mixins.json»"),
+            &index(),
+        );
+        assert_eq!(d.suspects[0].name, "Sodium");
+    }
+
+    #[test]
+    fn exception_under_a_warning_is_quiet() {
+        // An optional mixin failed and was skipped; the game then ran out
+        // of memory. Found by the tester agent.
+        let log = "[12:00:00] [main/WARN]: Mixin apply failed, skipping optional mixin
+org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: Critical injection failure [sodium.mixins.json:MixinFoo from mod sodium]
+\tat org.spongepowered.asm.mixin.injection.struct.InjectionInfo.validateTargets(InjectionInfo.java:1)
+[12:01:00] [Render thread/ERROR]: Reported exception thrown!
+java.lang.OutOfMemoryError: Java heap space
+\tat net.minecraft.class_1.a(class_1.java:1)";
+        let d = analyze(&input(log), &index());
+        assert_eq!(d.causes, vec![Cause::OutOfMemory]);
+        assert!(d.suspects.is_empty(), "{:?}", d.suspects);
+    }
+
+    #[test]
+    fn uncaught_exception_after_an_info_line_counts() {
+        let log = "[main/INFO]: Loading Minecraft
+Exception in thread \"main\" java.lang.NoClassDefFoundError: net/coderbot/iris/Missing
+\tat net.coderbot.iris.Iris.init(Iris.java:1)";
+        let d = analyze(&input(log), &index());
+        assert_eq!(
+            d.causes,
+            vec![Cause::MissingClass {
+                class: "net.coderbot.iris.Missing".into()
+            }]
+        );
+        assert_eq!(d.suspects[0].name, "Iris");
+    }
+
+    #[test]
+    fn java_frame_in_jvm_report_is_not_a_library() {
+        let mut inp = input("");
+        inp.jvm_report = Some((
+            PathBuf::from("hs_err_pid3.log"),
+            "# EXCEPTION_ACCESS_VIOLATION\n# Problematic frame:\n# J 12345 c2 java.util.HashMap.get(Ljava/lang/Object;)Ljava/lang/Object; java.base (23 bytes) @ 0x1 [0x00007ff6a1b2c380+0x54]\n".into(),
+        ));
+        assert_eq!(
+            analyze(&inp, &index()).causes,
+            vec![Cause::NativeCrash { library: None }]
+        );
+    }
+
+    #[test]
+    fn recovered_problems_are_not_the_cause() {
+        // A caught OutOfMemoryError logged as a warning, then a real crash.
+        let log = "[Worker-1/WARN]: Could not load a huge texture
+java.lang.OutOfMemoryError: Java heap space
+[Render thread/ERROR]: Failed to load config file config/iris.json: com.google.gson.JsonSyntaxException: x
+[Render thread/ERROR]: Unreported exception thrown!
+java.lang.IllegalStateException: boom
+\tat org.example.plain.Main.run(Main.java:3)";
+        let d = analyze(&input(log), &index());
+        assert_eq!(d.causes, vec![Cause::ModError], "{:?}", d.causes);
+        // Without a fatal trace the config error is the best lead.
+        let log = "[Render thread/ERROR]: Failed to load config file config/iris.json: com.google.gson.JsonSyntaxException: x";
+        assert_eq!(
+            analyze(&input(log), &index()).causes,
+            vec![Cause::BrokenConfig {
+                file: "config/iris.json".into()
+            }]
+        );
+        // Java's own report of an uncaught OutOfMemoryError counts.
+        let log =
+            "Exception in thread \"Render thread\" java.lang.OutOfMemoryError: Java heap space";
+        assert_eq!(
+            analyze(&input(log), &index()).causes,
+            vec![Cause::OutOfMemory]
         );
     }
 

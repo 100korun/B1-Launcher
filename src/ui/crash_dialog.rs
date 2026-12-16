@@ -4,9 +4,11 @@ use std::collections::HashSet;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 
+use super::dialogs::Dialog;
 use super::{theme, widgets};
 use crate::app::{App, LoadState, Tab};
 use crate::core::crash::Cause;
+use crate::core::snapshot::{Reason, SnapshotInfo};
 use crate::core::tasks::Command;
 
 /// Shows the crash diagnosis of an instance. Returns `true` to close.
@@ -197,18 +199,21 @@ fn cause_card(ui: &mut Ui, cause: &Cause) {
 }
 
 fn rollback_hint(app: &mut App, ui: &mut Ui, instance_id: &str, close: &mut bool) {
-    let (latest, restoring) = {
+    // The newest real snapshot taken since the game last started fine: it
+    // holds the state before the latest changes. "Before a rollback" ones
+    // would bring back what the user just rolled away from.
+    let (candidate, restoring) = {
         let state = app.state(instance_id);
+        let since = state.previous_launch.unwrap_or(0);
         (
-            state
-                .snapshots
-                .ready()
-                .and_then(|list| list.first().cloned()),
+            state.snapshots.ready().and_then(|list| {
+                list.iter()
+                    .find(|s| s.reason != Reason::Restore)
+                    .filter(|s| s.created_at >= since)
+                    .cloned()
+            }),
             state.restoring,
         )
-    };
-    let Some(snapshot) = latest else {
-        return;
     };
     theme::card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -221,34 +226,94 @@ fn rollback_hint(app: &mut App, ui: &mut Ui, instance_id: &str, close: &mut bool
                     ))
                     .color(theme::TEXT),
                 );
-                ui.label(
-                    RichText::new(format!(
+                let detail = match &candidate {
+                    Some(s) => format!(
                         "{} · {}",
-                        snapshot.reason.describe(),
-                        widgets::format_when(snapshot.created_at)
-                    ))
-                    .color(theme::TEXT_FAINT)
-                    .size(theme::FONT_SMALL),
+                        s.reason.describe(),
+                        widgets::format_when(s.created_at)
+                    ),
+                    None => crate::core::i18n::t(
+                        "Сборку можно вернуть к одному из снимков",
+                        "The instance can be rolled back to a snapshot",
+                    )
+                    .into(),
+                };
+                ui.label(
+                    RichText::new(detail)
+                        .color(theme::TEXT_FAINT)
+                        .size(theme::FONT_SMALL),
                 );
             });
             widgets::right_row(ui, |ui| {
-                if widgets::primary_button(
-                    ui,
-                    crate::core::i18n::t("Вернуть как было", "Roll back"),
-                    !restoring,
-                )
-                .on_hover_text(crate::core::i18n::t(
-                    "Вернуть моды и их настройки к этому снимку. Текущее состояние тоже сохранится, откат можно отменить.",
-                    "Put mods and their settings back to this snapshot. The current state is saved too, so the rollback can be undone.",
-                ))
-                .clicked()
+                if let Some(snapshot) = &candidate
+                    && widgets::primary_button(
+                        ui,
+                        crate::core::i18n::t("Вернуть как было", "Roll back"),
+                        !restoring,
+                    )
+                    .clicked()
                 {
-                    app.restore_snapshot(instance_id, &snapshot.id);
+                    app.dialog = Some(Dialog::ConfirmRestore {
+                        instance_id: instance_id.to_string(),
+                        snapshot: snapshot.clone(),
+                    });
+                    *close = true;
+                }
+                if widgets::button(ui, crate::core::i18n::t("История", "History")).clicked()
+                {
+                    app.dialog = Some(Dialog::history(app, instance_id));
                     *close = true;
                 }
             });
         });
     });
+}
+
+/// Asks before rolling back; then shows the history with the progress.
+/// Returns `true` to close.
+pub fn confirm_restore(
+    app: &mut App,
+    ui: &mut Ui,
+    instance_id: &str,
+    snapshot: &SnapshotInfo,
+) -> bool {
+    ui.add(
+        egui::Label::new(
+            RichText::new(crate::tr!(
+                "Моды и их настройки (папки mods и config) вернутся к состоянию «{}» ({}).",
+                "Mods and their settings (the mods and config folders) will go back to \"{}\" ({}).",
+                snapshot.reason.describe(),
+                widgets::format_when(snapshot.created_at)
+            ))
+            .color(theme::TEXT),
+        )
+        .wrap(),
+    );
+    ui.add_space(theme::SPACE_XS);
+    ui.add(
+        egui::Label::new(
+            RichText::new(crate::core::i18n::t(
+                "Текущее состояние тоже сохранится: откат можно отменить в «Истории». Миры и другие папки не меняются.",
+                "The current state is saved too: the rollback can be undone in \"History\". Worlds and other folders are not touched.",
+            ))
+            .color(theme::TEXT_DIM),
+        )
+        .wrap(),
+    );
+    ui.add_space(theme::SPACE_LG);
+    let mut close = false;
+    widgets::right_row(ui, |ui| {
+        if widgets::primary_button(ui, crate::core::i18n::t("Вернуть", "Roll back"), true).clicked()
+        {
+            app.restore_snapshot(instance_id, &snapshot.id);
+            app.dialog = Some(Dialog::history(app, instance_id));
+            close = true;
+        }
+        if widgets::button(ui, crate::core::i18n::t("Отмена", "Cancel")).clicked() {
+            close = true;
+        }
+    });
+    close
 }
 
 /// Snapshots of an instance with a "restore" button each. Returns `true` to
@@ -322,18 +387,17 @@ pub fn history(app: &mut App, ui: &mut Ui, instance_id: &str) -> bool {
                                     );
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui
-                                        .add_enabled(
-                                            !busy,
-                                            egui::Button::new(crate::core::i18n::t(
-                                                "Вернуть",
-                                                "Restore",
-                                            ))
-                                            .min_size(egui::vec2(0.0, theme::BUTTON_HEIGHT)),
-                                        )
-                                        .clicked()
-                                    {
-                                        restore = Some(snapshot.id.clone());
+                                    let clicked = ui
+                                        .add_enabled_ui(!busy, |ui| {
+                                            widgets::button(
+                                                ui,
+                                                crate::core::i18n::t("Вернуть", "Restore"),
+                                            )
+                                            .clicked()
+                                        })
+                                        .inner;
+                                    if clicked {
+                                        restore = Some(snapshot.clone());
                                     }
                                 });
                             });
@@ -343,8 +407,12 @@ pub fn history(app: &mut App, ui: &mut Ui, instance_id: &str) -> bool {
                 });
         }
     }
-    if let Some(id) = restore {
-        app.restore_snapshot(instance_id, &id);
+    if let Some(snapshot) = restore {
+        app.dialog = Some(Dialog::ConfirmRestore {
+            instance_id: instance_id.to_string(),
+            snapshot,
+        });
+        return true;
     }
 
     ui.add_space(theme::SPACE);

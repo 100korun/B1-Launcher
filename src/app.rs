@@ -80,6 +80,8 @@ pub struct ModsState {
     pub busy: bool,
     pub updating: bool,
     pub filter: String,
+    /// An update check was asked for before the list was loaded.
+    pub check_pending: bool,
     /// Id of the newest list request; older answers are ignored.
     pub request_id: u64,
 }
@@ -99,6 +101,9 @@ pub struct InstanceState {
     pub speed: Option<f64>,
     /// Unix time of the last launch (to tell fresh crash reports apart).
     pub launched_at: u64,
+    /// The launch before that one: snapshots taken after it hold the state
+    /// the game last started with.
+    pub previous_launch: Option<u64>,
     /// Why the last run crashed, once analysed.
     pub crash: Option<Diagnosis>,
     pub diagnosing: bool,
@@ -119,6 +124,7 @@ impl Default for InstanceState {
             stage_clock: None,
             speed: None,
             launched_at: 0,
+            previous_launch: None,
             crash: None,
             diagnosing: false,
             snapshots: LoadState::Idle,
@@ -411,7 +417,11 @@ impl App {
 
     /// Moves the instance folder to match its name (not while the game runs).
     pub fn rename_instance_dir(&mut self, id: &str, name: &str) {
-        if self.states.get(id).is_some_and(InstanceState::is_busy) {
+        if self
+            .states
+            .get(id)
+            .is_some_and(|s| s.is_busy() || s.restoring)
+        {
             self.toasts.info(crate::core::i18n::t(
                 "Папка сборки переименуется при следующем переименовании, когда игра закрыта",
                 "The instance folder will be renamed next time you rename it with the game closed",
@@ -451,7 +461,11 @@ impl App {
     }
 
     pub fn delete_instance(&mut self, id: &str) {
-        if self.states.get(id).is_some_and(InstanceState::is_busy) {
+        if self
+            .states
+            .get(id)
+            .is_some_and(|s| s.is_busy() || s.restoring)
+        {
             self.toasts.error(crate::core::i18n::t(
                 "Нельзя удалить сборку, пока она запускается или запущена",
                 "Can't delete an instance while it is starting or running",
@@ -497,8 +511,10 @@ impl App {
             return;
         };
         let settings = self.config.settings.clone();
+        let previous_launch = instance.last_played;
         {
             let state = self.state(id);
+            state.previous_launch = previous_launch;
             state.status = RunStatus::Preparing {
                 stage: crate::core::i18n::t("Подготовка", "Preparing").into(),
                 done: 0,
@@ -567,11 +583,14 @@ impl App {
         let Some(instance) = self.config.instance(id).cloned() else {
             return;
         };
-        if self.state(id).is_busy() || self.state(id).restoring {
+        if self.state(id).is_busy() {
             self.toasts.error(crate::core::i18n::t(
                 "Закройте игру, чтобы устанавливать моды",
                 "Close the game to install mods",
             ));
+            return;
+        }
+        if self.rollback_running(id) {
             return;
         }
         let installed = self.installed_project_ids(id);
@@ -591,10 +610,26 @@ impl App {
         });
     }
 
+    /// Shows a toast and returns `true` while a snapshot is being restored:
+    /// mods must not change under it.
+    fn rollback_running(&mut self, id: &str) -> bool {
+        let running = self.state(id).restoring;
+        if running {
+            self.toasts.error(crate::core::i18n::t(
+                "Дождитесь окончания отката сборки",
+                "Wait until the rollback finishes",
+            ));
+        }
+        running
+    }
+
     pub fn set_mod_enabled(&mut self, id: &str, path: std::path::PathBuf, enabled: bool) {
         let Some(instance) = self.config.instance(id).cloned() else {
             return;
         };
+        if self.rollback_running(id) {
+            return;
+        }
         self.state(id).mods.busy = true;
         self.send(Command::SetModEnabled {
             instance,
@@ -607,6 +642,9 @@ impl App {
         let Some(instance) = self.config.instance(id).cloned() else {
             return;
         };
+        if self.rollback_running(id) {
+            return;
+        }
         self.state(id).mods.busy = true;
         self.send(Command::DeleteMod { instance, path });
     }
@@ -616,8 +654,12 @@ impl App {
             return;
         };
         let Some(mods) = self.state(id).mods.list.ready().cloned() else {
+            // Checked as soon as the list arrives.
+            self.state(id).mods.check_pending = true;
+            self.ensure_mods(id);
             return;
         };
+        self.state(id).mods.check_pending = false;
         self.state(id).mods.updates = LoadState::Loading;
         self.send(Command::CheckUpdates { instance, mods });
     }
@@ -626,7 +668,7 @@ impl App {
         let Some(instance) = self.config.instance(id).cloned() else {
             return;
         };
-        if updates.is_empty() {
+        if updates.is_empty() || self.rollback_running(id) {
             return;
         }
         self.state(id).mods.updating = true;
@@ -744,8 +786,14 @@ impl App {
                     Ok((list, warning)) => {
                         mods.list = LoadState::Ready(list);
                         mods.warning = warning;
+                        if mods.check_pending {
+                            self.check_updates(&instance_id);
+                        }
                     }
-                    Err(e) => mods.list = LoadState::Failed(e),
+                    Err(e) => {
+                        mods.list = LoadState::Failed(e);
+                        mods.check_pending = false;
+                    }
                 }
             }
             Event::SearchResults { request_id, result } => {
@@ -868,14 +916,15 @@ impl App {
             } => crate::ui::background::on_rendered(self, ctx, background, blur, result),
             Event::CrashDiagnosed {
                 instance_id,
+                launched_at,
                 diagnosis,
             } => {
                 let state = self.state(&instance_id);
-                state.diagnosing = false;
-                // A new launch started meanwhile: the result is stale.
-                if state.is_busy() {
+                // About an earlier run: the instance was launched again since.
+                if state.launched_at != launched_at || state.is_busy() {
                     return;
                 }
+                state.diagnosing = false;
                 state.crash = Some(diagnosis);
                 self.load_snapshots(&instance_id);
                 let selected =
@@ -1051,13 +1100,13 @@ impl App {
                         "Игра завершилась с ошибкой (код {code}).",
                         "The game exited with an error (code {code})."
                     ));
-                    state.diagnosing = true;
                     let log: Vec<String> = state.logs.iter().cloned().collect();
                     let launched_at = state.launched_at;
                     if selected {
                         self.tab = Tab::Logs;
                     }
                     if let Some(instance) = self.config.instance(&instance_id).cloned() {
+                        self.state(&instance_id).diagnosing = true;
                         self.send(Command::DiagnoseCrash {
                             instance,
                             log,

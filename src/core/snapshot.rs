@@ -15,12 +15,16 @@ use super::paths::Paths;
 
 /// Snapshots kept per instance; older ones are deleted.
 pub const KEEP: usize = 10;
+/// "Before a rollback" snapshots kept on top of [`KEEP`].
+const KEEP_RESTORE: usize = 3;
+/// Installs this close together (with no game start between) share the
+/// snapshot taken before the first one, seconds.
+const MERGE_WINDOW: u64 = 30 * 60;
+const MAX_DEPTH: usize = 16;
 /// Config files larger than this are not copied (caches, not settings).
 const MAX_CONFIG_FILE: u64 = 10 * 1024 * 1024;
 const DIR: &str = ".b1-snapshots";
 const INFO_FILE: &str = "snapshot.json";
-/// Folders restored from a snapshot.
-const PARTS: [&str; 2] = ["mods", "config"];
 
 /// Why a snapshot was taken.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +93,36 @@ fn is_temporary(name: &str) -> bool {
 
 /// Takes a snapshot of the instance's `mods/` and `config/`. Blocking.
 pub fn create(paths: &Paths, instance_id: &str, reason: Reason) -> Result<SnapshotInfo> {
+    let info = create_unpruned(paths, instance_id, reason)?;
+    prune(&root(paths, instance_id), None);
+    Ok(info)
+}
+
+/// Like [`create`] for an install, but skipped while mods are being added in
+/// a row: if the newest snapshot was taken after the game last started
+/// (`last_played`, unix seconds) and less than [`MERGE_WINDOW`] ago, it
+/// already holds the state before this series of changes. Blocking.
+pub fn create_for_install(
+    paths: &Paths,
+    instance_id: &str,
+    title: String,
+    last_played: Option<u64>,
+) -> Result<Option<SnapshotInfo>> {
+    let now = crate::core::instance::now_unix();
+    let recent = list(paths, instance_id)?
+        .into_iter()
+        .find(|s| s.reason != Reason::Restore)
+        .is_some_and(|s| {
+            s.created_at >= last_played.unwrap_or(0)
+                && now.saturating_sub(s.created_at) < MERGE_WINDOW
+        });
+    if recent {
+        return Ok(None);
+    }
+    create(paths, instance_id, Reason::Install { title }).map(Some)
+}
+
+fn create_unpruned(paths: &Paths, instance_id: &str, reason: Reason) -> Result<SnapshotInfo> {
     let instance = paths.instance_dir(instance_id);
     let root = root(paths, instance_id);
     std::fs::create_dir_all(&root).ctx(&root)?;
@@ -120,9 +154,7 @@ pub fn create(paths: &Paths, instance_id: &str, reason: Reason) -> Result<Snapsh
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
     }
-    let info = result?;
-    prune(&root, KEEP);
-    Ok(info)
+    result
 }
 
 /// Snapshots of an instance, newest first. Blocking.
@@ -154,6 +186,11 @@ pub fn list(paths: &Paths, instance_id: &str) -> Result<Vec<SnapshotInfo>> {
 
 /// Puts `mods/` and `config/` back as they were in the snapshot. The current
 /// state is saved as a new snapshot first, so a rollback can be undone.
+///
+/// Only what snapshots capture is touched: files directly in `mods/` and
+/// small regular files in `config/`. Subfolders of `mods/`, large config
+/// files and links stay as they are, so a rollback never loses anything that
+/// the "before a rollback" snapshot could not bring back.
 /// Blocking; the game must not be running.
 pub fn restore(paths: &Paths, instance_id: &str, snapshot_id: &str) -> Result<()> {
     let root = root(paths, instance_id);
@@ -161,70 +198,65 @@ pub fn restore(paths: &Paths, instance_id: &str, snapshot_id: &str) -> Result<()
     // The id comes from `list`, but never let it point outside the folder.
     if snapshot_id.is_empty()
         || snapshot_id.starts_with('.')
-        || snapshot_id.contains(['/', '\\'])
+        || snapshot_id.contains(['/', '\\', ':'])
         || !source.join(INFO_FILE).is_file()
     {
         return Err(LauncherError::Other(
             crate::core::i18n::t("Снимок не найден", "Snapshot not found").into(),
         ));
     }
-    create(paths, instance_id, Reason::Restore)?;
-    // `create` may have pruned old snapshots, the restored one included.
-    if !source.join(INFO_FILE).is_file() {
-        return Err(LauncherError::Other(
-            crate::core::i18n::t("Снимок не найден", "Snapshot not found").into(),
-        ));
-    }
+    // Not pruned yet: the snapshot being restored may be the oldest one.
+    create_unpruned(paths, instance_id, Reason::Restore)?;
     let instance = paths.instance_dir(instance_id);
-    for part in PARTS {
-        restore_part(&source.join(part), &instance.join(part), part == "mods")?;
-    }
-    Ok(())
+    let result = sync_mods(&source.join("mods"), &instance.join("mods"))
+        .and_then(|()| sync_tree(&source.join("config"), &instance.join("config"), 0));
+    prune(&root, Some(snapshot_id));
+    result
 }
 
-/// Builds the restored folder next to the live one, then swaps them.
-fn restore_part(from: &Path, live: &Path, mods: bool) -> Result<()> {
-    let parent = live.parent().unwrap_or(live);
-    let name = live
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let fresh = parent.join(format!(".b1-restore-{name}"));
-    let old = parent.join(format!(".b1-old-{name}"));
-    for leftover in [&fresh, &old] {
-        remove_dir_if_exists(leftover)?;
-    }
-    // Created up front: a folder missing from the snapshot restores empty.
-    std::fs::create_dir_all(&fresh).ctx(&fresh)?;
-    if mods {
-        copy_mods(from, &fresh)?;
-    } else {
-        copy_tree(from, &fresh, 0)?;
-    }
-    let had_live = live.exists();
-    if had_live {
-        std::fs::rename(live, &old).ctx(live)?;
-    }
-    if let Err(e) = std::fs::rename(&fresh, live) {
-        // Put the original back rather than leave the instance without it.
-        if had_live {
-            let _ = std::fs::rename(&old, live);
+/// Makes the files directly in `live` match `snapshot`; subfolders and
+/// temporary files are left alone.
+fn sync_mods(snapshot: &Path, live: &Path) -> Result<()> {
+    std::fs::create_dir_all(live).ctx(live)?;
+    for entry in std::fs::read_dir(live).ctx(live)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().is_ok_and(|k| k.is_file()) && !is_temporary(&name) {
+            let path = entry.path();
+            std::fs::remove_file(&path).ctx(&path)?;
         }
-        let _ = std::fs::remove_dir_all(&fresh);
-        return Err(e).ctx(live);
     }
-    if had_live {
-        let _ = std::fs::remove_dir_all(&old);
-    }
-    Ok(())
+    copy_mods(snapshot, live).map(|_| ())
 }
 
-fn remove_dir_if_exists(dir: &Path) -> Result<()> {
-    match std::fs::remove_dir_all(dir) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e).ctx(dir),
+/// Makes the captured files of `live` (see [`is_captured`]) match `snapshot`.
+fn sync_tree(snapshot: &Path, live: &Path, depth: usize) -> Result<()> {
+    if let Ok(entries) = std::fs::read_dir(live) {
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name();
+            let path = entry.path();
+            let saved = snapshot.join(&name);
+            if kind.is_dir() && depth < MAX_DEPTH {
+                sync_tree(&saved, &path, depth + 1)?;
+                if !saved.is_dir() {
+                    // Fails (and stays) when something uncaptured is inside.
+                    let _ = std::fs::remove_dir(&path);
+                }
+            } else if kind.is_file() && is_captured(&entry) && !saved.is_file() {
+                std::fs::remove_file(&path).ctx(&path)?;
+            }
+        }
     }
+    copy_tree(snapshot, live, depth)
+}
+
+/// A config file a snapshot keeps: regular, small, not temporary.
+fn is_captured(entry: &std::fs::DirEntry) -> bool {
+    entry.file_type().is_ok_and(|k| k.is_file())
+        && !is_temporary(&entry.file_name().to_string_lossy())
+        && entry.metadata().is_ok_and(|m| m.len() <= MAX_CONFIG_FILE)
 }
 
 /// Links (or copies) the files directly in `from` into `to`. Returns how
@@ -261,10 +293,9 @@ fn link_or_copy(from: &Path, to: &Path) -> Result<()> {
     std::fs::copy(from, to).ctx(to).map(|_| ())
 }
 
-/// Copies a folder tree (regular files only, no symlinks). A missing `from`
-/// copies nothing.
+/// Copies the captured files of a folder tree (see [`is_captured`]),
+/// overwriting existing ones. A missing `from` copies nothing.
 fn copy_tree(from: &Path, to: &Path, depth: usize) -> Result<()> {
-    const MAX_DEPTH: usize = 16;
     let entries = match std::fs::read_dir(from) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -272,26 +303,24 @@ fn copy_tree(from: &Path, to: &Path, depth: usize) -> Result<()> {
     };
     std::fs::create_dir_all(to).ctx(to)?;
     for entry in entries.flatten() {
-        let name = entry.file_name();
         let Ok(kind) = entry.file_type() else {
             continue;
         };
         let path = entry.path();
+        let dest = to.join(entry.file_name());
         if kind.is_dir() && depth < MAX_DEPTH {
-            copy_tree(&path, &to.join(&name), depth + 1)?;
-        } else if kind.is_file() {
-            let small = entry.metadata().is_ok_and(|m| m.len() <= MAX_CONFIG_FILE);
-            if small && !is_temporary(&name.to_string_lossy()) {
-                let dest = to.join(&name);
-                std::fs::copy(&path, &dest).ctx(&dest)?;
-            }
+            copy_tree(&path, &dest, depth + 1)?;
+        } else if is_captured(&entry) {
+            std::fs::copy(&path, &dest).ctx(&dest)?;
         }
     }
     Ok(())
 }
 
-/// Deletes all but the newest `keep` snapshots and stale unfinished ones.
-fn prune(root: &Path, keep: usize) {
+/// Keeps the newest [`KEEP`] snapshots plus the newest [`KEEP_RESTORE`]
+/// "before a rollback" ones (so rollbacks do not push out real restore
+/// points), never deletes `protect`, and removes stale unfinished copies.
+fn prune(root: &Path, protect: Option<&str>) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
@@ -310,12 +339,26 @@ fn prune(root: &Path, keep: usize) {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         } else {
-            done.push(name);
+            let is_restore = std::fs::read(entry.path().join(INFO_FILE))
+                .ok()
+                .and_then(|raw| serde_json::from_slice::<SnapshotInfo>(&raw).ok())
+                .is_some_and(|i| i.reason == Reason::Restore);
+            done.push((name, is_restore));
         }
     }
-    done.sort_by(|a, b| b.cmp(a));
-    for name in done.iter().skip(keep) {
-        let _ = std::fs::remove_dir_all(root.join(name));
+    done.sort_by(|a, b| b.0.cmp(&a.0));
+    let (mut kept, mut kept_restore) = (0, 0);
+    for (name, is_restore) in done {
+        let keep = if is_restore {
+            kept_restore += 1;
+            kept_restore <= KEEP_RESTORE
+        } else {
+            kept += 1;
+            kept <= KEEP
+        };
+        if !keep && protect != Some(name.as_str()) {
+            let _ = std::fs::remove_dir_all(root.join(&name));
+        }
     }
 }
 
@@ -369,7 +412,8 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         mods.sort();
-        assert_eq!(mods, ["a.jar", "b.jar.disabled"]);
+        // The unfinished download is not part of any state and stays.
+        assert_eq!(mods, ["a.jar", "b.jar.disabled", "c.jar.part"]);
         assert_eq!(read(inst.join("mods/a.jar")), "a1");
         assert_eq!(read(inst.join("config/sub/x.json")), "old");
         assert!(!inst.join("config/y.json").exists());
@@ -408,7 +452,7 @@ mod tests {
         assert!(!inst.join("mods/a.jar").exists());
         assert!(!inst.join("config/c.txt").exists());
 
-        for bad in ["", "..", "../pack", ".x.part", "nope"] {
+        for bad in ["", "..", "../pack", ".x.part", "nope", "D:x"] {
             assert!(restore(&paths, "pack", bad).is_err(), "{bad}");
         }
         let _ = std::fs::remove_dir_all(dir);
@@ -421,6 +465,94 @@ mod tests {
             create(&paths, "pack", Reason::Update { count: 1 }).unwrap();
         }
         assert_eq!(list(&paths, "pack").unwrap().len(), KEEP);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restoring_the_oldest_of_a_full_history_works() {
+        let (paths, dir) = setup("oldest");
+        let inst = paths.instance_dir("pack");
+        std::fs::write(inst.join("mods/first.jar"), "1").unwrap();
+        create(&paths, "pack", Reason::Update { count: 1 }).unwrap();
+        std::fs::remove_file(inst.join("mods/first.jar")).unwrap();
+        for _ in 1..KEEP {
+            create(&paths, "pack", Reason::Update { count: 1 }).unwrap();
+        }
+        let all = list(&paths, "pack").unwrap();
+        assert_eq!(all.len(), KEEP);
+        let oldest = all.last().unwrap().id.clone();
+        restore(&paths, "pack", &oldest).unwrap();
+        assert!(inst.join("mods/first.jar").exists());
+        // Rollbacks do not push real restore points out.
+        let after = list(&paths, "pack").unwrap();
+        let real = after.iter().filter(|s| s.reason != Reason::Restore).count();
+        assert_eq!(real, KEEP);
+        for _ in 0..KEEP_RESTORE + 2 {
+            restore(&paths, "pack", &oldest).unwrap();
+        }
+        let restores = list(&paths, "pack")
+            .unwrap()
+            .into_iter()
+            .filter(|s| s.reason == Reason::Restore)
+            .count();
+        assert_eq!(restores, KEEP_RESTORE);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rollback_keeps_what_snapshots_do_not_capture() {
+        let (paths, dir) = setup("uncaptured");
+        let inst = paths.instance_dir("pack");
+        create(&paths, "pack", Reason::Update { count: 0 }).unwrap();
+        // Added after the snapshot, none of it captured by snapshots.
+        std::fs::create_dir_all(inst.join("mods/.connector")).unwrap();
+        std::fs::write(inst.join("mods/.connector/cache.bin"), "c").unwrap();
+        std::fs::write(inst.join("mods/x.jar.part"), "partial").unwrap();
+        let big = vec![b'x'; (MAX_CONFIG_FILE + 1) as usize];
+        std::fs::write(inst.join("config/sub/huge.dat"), &big).unwrap();
+        // Captured, so it goes away and comes back with the undo.
+        std::fs::write(inst.join("config/sub/new.json"), "n").unwrap();
+        std::fs::write(inst.join("mods/new.jar"), "n").unwrap();
+
+        let id = list(&paths, "pack").unwrap()[0].id.clone();
+        restore(&paths, "pack", &id).unwrap();
+        assert!(inst.join("mods/.connector/cache.bin").exists());
+        assert!(inst.join("mods/x.jar.part").exists());
+        assert!(inst.join("config/sub/huge.dat").exists());
+        assert!(!inst.join("config/sub/new.json").exists());
+        assert!(!inst.join("mods/new.jar").exists());
+
+        let undo = list(&paths, "pack").unwrap()[0].id.clone();
+        restore(&paths, "pack", &undo).unwrap();
+        assert!(inst.join("config/sub/new.json").exists());
+        assert!(inst.join("mods/new.jar").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn installs_in_a_row_share_one_snapshot() {
+        let (paths, dir) = setup("merge");
+        let title = || "Mod".to_string();
+        assert!(
+            create_for_install(&paths, "pack", title(), None)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            create_for_install(&paths, "pack", title(), None)
+                .unwrap()
+                .is_none()
+        );
+        // The game started after the snapshot: a new series of changes.
+        let later = crate::core::instance::now_unix() + 1;
+        assert!(
+            create_for_install(&paths, "pack", title(), Some(later))
+                .unwrap()
+                .is_some()
+        );
+        // Updates always get their own snapshot.
+        create(&paths, "pack", Reason::Update { count: 2 }).unwrap();
+        assert_eq!(list(&paths, "pack").unwrap().len(), 3);
         let _ = std::fs::remove_dir_all(dir);
     }
 

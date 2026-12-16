@@ -164,10 +164,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 );
             });
         } else if has_crash
-            && widgets::primary_button(
+            && widgets::button(
                 ui,
                 crate::core::i18n::t("Почему вылетело?", "Why did it crash?"),
-                true,
             )
             .clicked()
         {

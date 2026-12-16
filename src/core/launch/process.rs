@@ -183,7 +183,20 @@ pub async fn run(
             reader.abort();
         }
     }
-    Ok(status.code())
+    Ok(exit_code(&status))
+}
+
+/// The exit code; on Unix a process killed by a signal (a JVM crash, the
+/// OOM killer) has none, so report it the way shells do: 128 + signal.
+fn exit_code(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return Some(128 + signal);
+        }
+    }
+    status.code()
 }
 
 #[cfg(windows)]
