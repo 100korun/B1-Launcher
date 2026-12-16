@@ -1,8 +1,10 @@
 //! Launcher self-update from GitHub Releases.
 //!
-//! Release assets are expected to be named `b1-launcher-<target>.zip` (Windows)
-//! or `b1-launcher-<target>.tar.gz` (Linux) with the binary at the archive
-//! root, as produced by `.github/workflows/release.yml`.
+//! Release assets are expected to be named `b1-launcher-<target>.zip` (Windows,
+//! binary at the root), `b1-launcher-<target>.tar.gz` (Linux, binary at the
+//! root) or `b1-launcher-<target>.zip` (macOS, holding `B1 Launcher.app`), as
+//! produced by `.github/workflows/release.yml`. On macOS the whole running
+//! `.app` bundle is swapped for the new one.
 
 use crate::core::error::{LauncherError, Result};
 use crate::core::net;
@@ -10,27 +12,33 @@ use crate::core::net;
 pub const REPO_OWNER: &str = "100korun";
 pub const REPO_NAME: &str = "B1-Launcher";
 pub const BIN_NAME: &str = "b1-launcher";
+/// The app bundle inside the macOS release archive.
+#[cfg(target_os = "macos")]
+const MAC_BUNDLE: &str = "B1 Launcher.app";
 
 pub fn current_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
 fn updater() -> Result<self_update::backends::github::Update> {
-    self_update::backends::github::Update::configure()
+    let mut builder = self_update::backends::github::Update::configure();
+    builder
         .repo_owner(REPO_OWNER)
         .repo_name(REPO_NAME)
         .bin_name(BIN_NAME)
         .current_version(current_version())
         .show_download_progress(false)
         .show_output(false)
-        .no_confirm(true)
-        .build()
-        .map_err(|e| {
-            LauncherError::Other(crate::tr!(
-                "Обновление лаунчера: {e}",
-                "Launcher update: {e}"
-            ))
-        })
+        .no_confirm(true);
+    // The installed bundle defaults to the `.app` around the running binary.
+    #[cfg(target_os = "macos")]
+    builder.bundle_path_in_archive(MAC_BUNDLE);
+    builder.build().map_err(|e| {
+        LauncherError::Other(crate::tr!(
+            "Обновление лаунчера: {e}",
+            "Launcher update: {e}"
+        ))
+    })
 }
 
 /// Returns the newest released version if it is newer than this build.

@@ -182,6 +182,13 @@ async fn prepare(
     };
     let logging_arg = client::logging_argument(net, paths, &vanilla).await?;
 
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) && !has_arm64_natives(&version) {
+        return Err(LauncherError::Unsupported(crate::tr!(
+            "На Mac с Apple Silicon пока запускаются только версии Minecraft 1.19 и новее (у {} нет библиотек для arm64)",
+            "On Apple Silicon Macs only Minecraft 1.19 and newer run for now ({} has no arm64 libraries)",
+            instance.mc_version
+        )));
+    }
     let libs = libraries::resolve(&version, paths, &env);
     {
         let r = reporter.clone();
@@ -355,6 +362,14 @@ fn variables(
         ("resolution_width", "854".to_string()),
         ("resolution_height", "480".to_string()),
     ])
+}
+
+/// Whether the version ships native libraries for Apple Silicon (1.19+).
+fn has_arm64_natives(version: &VersionJson) -> bool {
+    version
+        .libraries
+        .iter()
+        .any(|l| l.name.contains("natives-macos-arm64"))
 }
 
 /// Forge/NeoForge expect the game jar as `versions/<id>/<id>.jar` of their own
