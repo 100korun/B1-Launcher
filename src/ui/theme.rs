@@ -114,8 +114,8 @@ pub const CATALOG_RIGHT_WIDTH: f32 = 250.0;
 /// Installed mods table.
 pub const TABLE_HEADER_HEIGHT: f32 = 30.0;
 pub const MOD_ROW_HEIGHT: f32 = 48.0;
-/// Toggle, gaps and icon in front of the mod title (header alignment).
-pub const TOGGLE_COLUMN: f32 = 44.0 + SPACE_SM * 3.0 + ICON_SM - 1.0;
+/// Width of the on/off switch column.
+pub const TOGGLE_WIDTH: f32 = 44.0;
 /// Height of one text line in table cells.
 pub const LINE_HEIGHT: f32 = 17.0;
 pub const VERSION_COLUMN: f32 = 150.0;

@@ -176,28 +176,50 @@ fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
     });
 }
 
+/// Column positions shared by the header and every row, so they line up.
+struct Columns {
+    toggle: egui::Rect,
+    /// Icon + title/file name.
+    name: egui::Rect,
+    version: egui::Rect,
+    actions: egui::Rect,
+}
+
+fn columns(row: egui::Rect) -> Columns {
+    let gap = theme::SPACE;
+    let actions_left = row.right() - theme::ACTIONS_COLUMN;
+    let version_left = actions_left - theme::VERSION_COLUMN;
+    let name_left = row.left() + theme::TOGGLE_WIDTH + gap;
+    let span = |l: f32, r: f32| egui::Rect::from_x_y_ranges(l..=r, row.y_range());
+    Columns {
+        toggle: span(row.left(), row.left() + theme::TOGGLE_WIDTH),
+        name: span(name_left, (version_left - gap).max(name_left)),
+        version: span(version_left, actions_left - gap),
+        actions: span(actions_left, row.right()),
+    }
+}
+
+fn child(ui: &mut Ui, rect: egui::Rect, layout: Layout) -> Ui {
+    ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout))
+}
+
 fn table_header(ui: &mut Ui) {
-    ui.horizontal(|ui| {
-        ui.set_height(theme::TABLE_HEADER_HEIGHT);
-        let head = |t: &str| {
-            RichText::new(t)
-                .color(theme::TEXT_FAINT)
-                .size(theme::FONT_SMALL)
-        };
-        ui.add_space(theme::TOGGLE_COLUMN);
-        ui.label(head("МОД"));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_space(theme::ACTIONS_COLUMN);
-            ui.allocate_ui_with_layout(
-                egui::vec2(theme::VERSION_COLUMN, theme::TABLE_HEADER_HEIGHT),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.set_min_width(theme::VERSION_COLUMN);
-                    ui.label(head("ВЕРСИЯ"));
-                },
-            );
-        });
-    });
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), theme::TABLE_HEADER_HEIGHT),
+        egui::Sense::hover(),
+    );
+    let cols = columns(row);
+    let head = |ui: &Ui, x: f32, text: &str| {
+        ui.painter().text(
+            egui::pos2(x, row.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            theme::body(theme::FONT_SMALL),
+            theme::TEXT_FAINT,
+        );
+    };
+    head(ui, cols.name.left(), "МОД");
+    head(ui, cols.version.left(), "ВЕРСИЯ");
 }
 
 fn separator(ui: &mut Ui) {
@@ -219,99 +241,95 @@ fn mod_row(
 ) -> Option<Action> {
     let mut action = None;
     let title = m.title();
-    ui.horizontal(|ui| {
-        ui.set_height(theme::MOD_ROW_HEIGHT);
-        let mut on = m.local.enabled;
-        if widgets::toggle(ui, &mut on, !disabled)
-            .on_hover_text(if m.local.enabled {
-                "Выключить мод"
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), theme::MOD_ROW_HEIGHT),
+        egui::Sense::hover(),
+    );
+    let cols = columns(row);
+
+    let mut toggle_ui = child(ui, cols.toggle, Layout::left_to_right(Align::Center));
+    let mut on = m.local.enabled;
+    if widgets::toggle(&mut toggle_ui, &mut on, !disabled)
+        .on_hover_text(if m.local.enabled {
+            "Выключить мод"
+        } else {
+            "Включить мод"
+        })
+        .changed()
+    {
+        action = Some(Action::Toggle(Box::new(m.clone()), on));
+    }
+
+    let mut name_ui = child(ui, cols.name, Layout::left_to_right(Align::Center));
+    name_ui.spacing_mut().item_spacing.x = theme::SPACE_SM;
+    let icon = m.project.as_ref().and_then(|p| p.icon_url.as_deref());
+    widgets::mod_icon(&mut name_ui, icon, &title, theme::ICON_SM);
+    name_ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.add_space((theme::MOD_ROW_HEIGHT - 2.0 * theme::LINE_HEIGHT) / 2.0);
+        ui.horizontal(|ui| {
+            let color = if m.local.enabled {
+                theme::TEXT
             } else {
-                "Включить мод"
-            })
-            .changed()
-        {
-            action = Some(Action::Toggle(Box::new(m.clone()), on));
-        }
-        ui.add_space(theme::SPACE_SM);
-        let icon = m.project.as_ref().and_then(|p| p.icon_url.as_deref());
-        widgets::mod_icon(ui, icon, &title, theme::ICON_SM);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.horizontal(|ui| {
-                let color = if m.local.enabled {
-                    theme::TEXT
-                } else {
-                    theme::TEXT_FAINT
-                };
-                ui.label(
+                theme::TEXT_FAINT
+            };
+            ui.add(
+                egui::Label::new(
                     RichText::new(&title)
                         .font(theme::heading(theme::FONT_ROW))
                         .color(color),
-                );
-                if m.project.is_none() {
-                    widgets::badge(ui, "не с Modrinth", theme::TEXT_FAINT);
-                }
-            });
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&m.local.file_name)
-                        .color(theme::TEXT_FAINT)
-                        .size(theme::FONT_SMALL),
                 )
                 .truncate(),
             );
+            if m.project.is_none() {
+                widgets::badge(ui, "не с Modrinth", theme::TEXT_FAINT);
+            }
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.allocate_ui_with_layout(
-                egui::vec2(theme::ACTIONS_COLUMN, theme::MOD_ROW_HEIGHT),
-                Layout::right_to_left(Align::Center),
-                |ui| {
-                    ui.set_min_width(theme::ACTIONS_COLUMN);
-                    if widgets::danger_ghost_button(ui, "Удалить", !disabled).clicked() {
-                        action = Some(Action::Delete(Box::new(m.clone())));
-                    }
-                    if let Some(u) = update {
-                        let hint = match &u.current_version {
-                            Some(cur) => format!("Сейчас установлена {cur}"),
-                            None => "Скачать новую версию".to_string(),
-                        };
-                        if widgets::primary_button(ui, "Обновить", !disabled)
-                            .on_hover_text(hint)
-                            .clicked()
-                        {
-                            action = Some(Action::Update(Box::new(u.clone())));
-                        }
-                    }
-                },
-            );
-            ui.allocate_ui_with_layout(
-                egui::vec2(theme::VERSION_COLUMN, theme::MOD_ROW_HEIGHT),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    ui.set_min_width(theme::VERSION_COLUMN);
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    let lines = if update.is_some() { 2.0 } else { 1.0 };
-                    ui.add_space((theme::MOD_ROW_HEIGHT - lines * theme::LINE_HEIGHT) / 2.0);
-                    let version = m
-                        .version
-                        .as_ref()
-                        .map_or("—", |v| v.version_number.as_str());
-                    ui.add(
-                        egui::Label::new(RichText::new(version).color(theme::TEXT_DIM)).truncate(),
-                    );
-                    if let Some(u) = update {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(format!("→ {}", u.new_version))
-                                    .color(theme::ACCENT)
-                                    .size(theme::FONT_SMALL),
-                            )
-                            .truncate(),
-                        );
-                    }
-                },
-            );
-        });
+        ui.add(
+            egui::Label::new(
+                RichText::new(&m.local.file_name)
+                    .color(theme::TEXT_FAINT)
+                    .size(theme::FONT_SMALL),
+            )
+            .truncate(),
+        );
     });
+
+    let mut version_ui = child(ui, cols.version, Layout::top_down(Align::Min));
+    version_ui.spacing_mut().item_spacing.y = 1.0;
+    let lines = if update.is_some() { 2.0 } else { 1.0 };
+    version_ui.add_space((theme::MOD_ROW_HEIGHT - lines * theme::LINE_HEIGHT) / 2.0);
+    let version = m
+        .version
+        .as_ref()
+        .map_or("—", |v| v.version_number.as_str());
+    version_ui.add(egui::Label::new(RichText::new(version).color(theme::TEXT_DIM)).truncate());
+    if let Some(u) = update {
+        version_ui.add(
+            egui::Label::new(
+                RichText::new(format!("→ {}", u.new_version))
+                    .color(theme::ACCENT)
+                    .size(theme::FONT_SMALL),
+            )
+            .truncate(),
+        );
+    }
+
+    let mut actions_ui = child(ui, cols.actions, Layout::right_to_left(Align::Center));
+    if widgets::danger_ghost_button(&mut actions_ui, "Удалить", !disabled).clicked() {
+        action = Some(Action::Delete(Box::new(m.clone())));
+    }
+    if let Some(u) = update {
+        let hint = match &u.current_version {
+            Some(cur) => format!("Сейчас установлена {cur}"),
+            None => "Скачать новую версию".to_string(),
+        };
+        if widgets::primary_button(&mut actions_ui, "Обновить", !disabled)
+            .on_hover_text(hint)
+            .clicked()
+        {
+            action = Some(Action::Update(Box::new(u.clone())));
+        }
+    }
     action
 }
