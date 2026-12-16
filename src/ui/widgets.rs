@@ -453,3 +453,15 @@ pub fn app_icon() -> Arc<IconData> {
         height: SIZE as u32,
     })
 }
+
+/// A row exactly one button high whose contents are aligned to the right edge.
+/// Unlike a bare `right_to_left` layout it does not swallow the remaining
+/// height of auto-sized containers such as modals.
+pub fn right_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), theme::BUTTON_HEIGHT),
+        egui::Layout::right_to_left(egui::Align::Center),
+        add,
+    )
+    .inner
+}

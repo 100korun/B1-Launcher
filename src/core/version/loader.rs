@@ -97,13 +97,20 @@ pub fn recommended(versions: &[LoaderVersion]) -> Option<&LoaderVersion> {
 pub async fn fetch_versions(net: &Net, loader: Loader, mc: &str) -> Result<Vec<LoaderVersion>> {
     let url = versions_url(loader, mc)
         .ok_or_else(|| LauncherError::Unsupported("у Vanilla нет загрузчика".into()))?;
-    let data = net.get_bytes(&url).await?;
-    let versions = parse_versions(&data)?;
-    if versions.is_empty() {
-        return Err(LauncherError::Unsupported(format!(
+    let unsupported = || {
+        LauncherError::Unsupported(format!(
             "{} пока не поддерживает Minecraft {mc}",
             loader.label()
-        )));
+        ))
+    };
+    // Quilt answers 404 for game versions it does not know yet.
+    let data = match net.get_bytes(&url).await {
+        Err(LauncherError::Http { status: 404, .. }) => return Err(unsupported()),
+        other => other?,
+    };
+    let versions = parse_versions(&data)?;
+    if versions.is_empty() {
+        return Err(unsupported());
     }
     Ok(versions)
 }

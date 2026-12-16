@@ -135,7 +135,7 @@ fn footer(ui: &mut Ui, ok_label: &str, ok_enabled: bool) -> (bool, bool) {
     ui.add_space(theme::SPACE_LG);
     let mut ok = false;
     let mut cancel = false;
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    widgets::right_row(ui, |ui| {
         ok = widgets::primary_button(ui, ok_label, ok_enabled).clicked();
         cancel = widgets::button(ui, "Отмена").clicked();
     });
@@ -567,7 +567,7 @@ fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outco
 
     ui.add_space(theme::SPACE);
     let mut close = false;
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    widgets::right_row(ui, |ui| {
         close = widgets::button(ui, "Готово").clicked();
     });
     if close { Outcome::Close } else { Outcome::Keep }
@@ -579,7 +579,7 @@ fn confirm_delete(app: &mut App, ui: &mut Ui, id: &str, name: &str) -> Outcome {
     ));
     ui.add_space(theme::SPACE_LG);
     let mut outcome = Outcome::Keep;
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    widgets::right_row(ui, |ui| {
         if widgets::danger_button(ui, "Удалить").clicked() {
             app.delete_instance(id);
             outcome = Outcome::Close;
@@ -610,7 +610,7 @@ fn confirm_delete_mod(
     );
     ui.add_space(theme::SPACE_LG);
     let mut outcome = Outcome::Keep;
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    widgets::right_row(ui, |ui| {
         if widgets::danger_button(ui, "Удалить").clicked() {
             app.delete_mod(instance_id, path.to_path_buf());
             outcome = Outcome::Close;
