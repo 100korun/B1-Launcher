@@ -925,6 +925,18 @@ impl App {
                     return;
                 }
                 state.diagnosing = false;
+                let Some(diagnosis) = diagnosis else {
+                    return;
+                };
+                if state.last_error.is_none() {
+                    state.last_error = Some(
+                        crate::core::i18n::t(
+                            "Игра закрылась из-за ошибки загрузки.",
+                            "The game closed because of a loading error.",
+                        )
+                        .into(),
+                    );
+                }
                 state.crash = Some(diagnosis);
                 self.load_snapshots(&instance_id);
                 let selected =
@@ -1094,23 +1106,28 @@ impl App {
                     ),
                 };
                 state.push_log(message);
-                let crashed = code.filter(|c| *c != 0 && !killed && !was_preparing);
+                let ran = !killed && !was_preparing;
+                let crashed = code.filter(|c| *c != 0 && ran);
                 if let Some(code) = crashed {
                     state.last_error = Some(crate::tr!(
                         "Игра завершилась с ошибкой (код {code}).",
                         "The game exited with an error (code {code})."
                     ));
+                }
+                // A normal exit is checked too, quietly: Forge and NeoForge
+                // show broken mods on their own screen and exit with 0.
+                if ran {
                     let log: Vec<String> = state.logs.iter().cloned().collect();
                     let launched_at = state.launched_at;
-                    if selected {
+                    if selected && crashed.is_some() {
                         self.tab = Tab::Logs;
                     }
                     if let Some(instance) = self.config.instance(&instance_id).cloned() {
-                        self.state(&instance_id).diagnosing = true;
+                        self.state(&instance_id).diagnosing = crashed.is_some();
                         self.send(Command::DiagnoseCrash {
                             instance,
                             log,
-                            exit_code: Some(code),
+                            exit_code: code,
                             launched_at,
                         });
                     }

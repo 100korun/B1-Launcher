@@ -224,7 +224,8 @@ pub enum Event {
         instance_id: String,
         /// The launch this diagnosis is about (`InstanceState::launched_at`).
         launched_at: u64,
-        diagnosis: Diagnosis,
+        /// `None`: the game exited normally and left no crash report.
+        diagnosis: Option<Diagnosis>,
     },
     SnapshotsListed {
         instance_id: String,
@@ -812,25 +813,32 @@ async fn handle(cmd: Command, ctx: &Ctx) {
             tokio::spawn(async move {
                 let dir = ctx.paths.instance_dir(&instance.id);
                 let with_mods = instance.loader.supports_mods();
+                // Forge / NeoForge show their own error screen on broken
+                // mods and then exit normally: only a fresh crash report
+                // tells that something went wrong.
+                let normal_exit = matches!(exit_code, Some(0) | None);
                 let result = run_blocking(move || {
+                    let input = crash::collect(&dir, log, exit_code, launched_at);
+                    if normal_exit && input.crash_report.is_none() && input.jvm_report.is_none() {
+                        return Ok(None);
+                    }
                     let index = if with_mods {
                         crash::ModIndex::build(&dir.join("mods"))
                     } else {
                         crash::ModIndex::default()
                     };
-                    let input = crash::collect(&dir, log, exit_code, launched_at);
-                    Ok(crash::analyze(&input, &index))
+                    Ok(Some(crash::analyze(&input, &index)))
                 })
                 .await;
                 let diagnosis = result.unwrap_or_else(|e| {
                     ctx.events
                         .error(crate::core::i18n::t("Разбор вылета", "Crash analysis"), &e);
                     // Still answer, so the UI stops waiting.
-                    Diagnosis {
+                    (!normal_exit).then(|| Diagnosis {
                         exit_code,
                         causes: vec![crash::Cause::Unknown],
                         ..Default::default()
-                    }
+                    })
                 });
                 ctx.events.send(Event::CrashDiagnosed {
                     instance_id: instance.id,

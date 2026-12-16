@@ -450,6 +450,9 @@ pub struct Diagnosis {
     pub exception: Option<String>,
     pub crash_report: Option<PathBuf>,
     pub jvm_report: Option<PathBuf>,
+    /// The start of the crash report (or the end of the game output), to
+    /// copy and send to someone.
+    pub excerpt: String,
 }
 
 /// Everything the game left behind.
@@ -602,7 +605,17 @@ pub fn analyze(input: &CrashInput, index: &ModIndex) -> Diagnosis {
         causes.push(Cause::MixinFailed { mods: names });
     }
 
-    let (details, blamed) = incompatible_mods(&all, index);
+    let (mut details, mut blamed) = incompatible_mods(&all, index);
+    // Forge / NeoForge: "-- Mod loading issue for: x --" sections.
+    let (issues, files) = mod_loading_issues(&all);
+    details.extend(issues);
+    for file in files {
+        if let Some(i) = index.by_jar(&file)
+            && !blamed.contains(&i)
+        {
+            blamed.push(i);
+        }
+    }
     if !details.is_empty() {
         for i in blamed {
             *scores.entry(i).or_default() += 8;
@@ -700,6 +713,7 @@ pub fn analyze(input: &CrashInput, index: &ModIndex) -> Diagnosis {
         exception: root,
         crash_report: input.crash_report.as_ref().map(|(p, _)| p.clone()),
         jvm_report: input.jvm_report.as_ref().map(|(p, _)| p.clone()),
+        excerpt: excerpt(&report, &log),
     }
 }
 
@@ -1016,6 +1030,116 @@ fn incompatible_mods(lines: &[&str], index: &ModIndex) -> (Vec<String>, Vec<usiz
         }
     }
     (details, blamed)
+}
+
+/// Error and fatal lines of the game output with the exception lines and
+/// stack frames under them (up to `MAX_FRAMES` per error), to copy.
+pub fn error_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    const MAX_FRAMES: usize = 25;
+    // Consequences repeated for every event once loading broke (NeoForge).
+    const NOISE: &[&str] = &["Cowardly refusing to send event"];
+    let mut out = Vec::new();
+    let mut in_error = false;
+    let mut frames = 0;
+    for line in lines {
+        let continuation = log_thread_level(line).is_none();
+        if let Some((_, level)) = log_thread_level(line) {
+            in_error = is_error(level) && !NOISE.iter().any(|n| line.contains(n));
+            frames = 0;
+        } else if exception_header(line).is_some() && !in_error {
+            // Plain stderr ("Exception in thread ...").
+            in_error = line.trim_start().starts_with("Exception in thread");
+            frames = 0;
+        }
+        if !in_error {
+            continue;
+        }
+        if continuation {
+            frames += 1;
+            if frames > MAX_FRAMES {
+                continue;
+            }
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// Failure messages and mod files from Forge / NeoForge crash reports:
+///
+/// ```text
+/// -- Mod loading issue for: rgp_client --
+/// Details:
+///     Mod file: /C:/.../mods/rgp-client-3.0.0.jar
+///     Failure message: Mod rgp_client requires ftblibrary 2101.1.3 or above
+///         Currently, ftblibrary is not installed
+///     Mod version: 3.0.0
+/// ```
+fn mod_loading_issues(lines: &[&str]) -> (Vec<String>, Vec<String>) {
+    const FIELDS_AFTER: &[&str] = &["Mod version:", "Mod issues URL:", "Exception message:"];
+    let mut details = Vec::new();
+    let mut files = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if !lines[i]
+            .trim_start()
+            .starts_with("-- Mod loading issue for:")
+        {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        while i < lines.len() && !lines[i].trim_start().starts_with("-- ") {
+            let line = lines[i].trim();
+            if let Some(path) = line.strip_prefix("Mod file:") {
+                let name = path.trim().rsplit(['/', '\\']).next().unwrap_or("");
+                let name = name.replace("%20", " ");
+                if !name.is_empty() && !files.contains(&name) {
+                    files.push(name);
+                }
+            } else if let Some(message) = line.strip_prefix("Failure message:") {
+                let mut text = message.trim().to_string();
+                // The message goes on in more indented lines.
+                while let Some(next) = lines.get(i + 1).map(|l| l.trim()) {
+                    if next.is_empty()
+                        || next.starts_with("-- ")
+                        || FIELDS_AFTER.iter().any(|f| next.starts_with(f))
+                    {
+                        break;
+                    }
+                    if !text.ends_with(['.', '!', ':']) {
+                        text.push('.');
+                    }
+                    text.push(' ');
+                    text.push_str(next);
+                    i += 1;
+                }
+                let text = clip(&text, 300);
+                if !text.is_empty() && !details.contains(&text) {
+                    details.push(text);
+                }
+            }
+            i += 1;
+        }
+    }
+    (details, files)
+}
+
+/// The useful start of the crash report (without the long system details),
+/// or the last lines of the game output.
+fn excerpt(report: &[&str], log: &[&str]) -> String {
+    const MAX_LINES: usize = 80;
+    let lines: Vec<&str> = if report.is_empty() {
+        log[log.len().saturating_sub(MAX_LINES)..].to_vec()
+    } else {
+        report
+            .iter()
+            .take_while(|l| !l.starts_with("-- System Details --"))
+            .take(MAX_LINES)
+            .copied()
+            .collect()
+    };
+    clip(lines.join("\n").trim(), 8000)
 }
 
 fn first_mod_id(text: &str) -> Option<String> {
@@ -1471,6 +1595,78 @@ java.lang.IllegalStateException: x
     }
 
     #[test]
+    fn error_lines_keep_errors_and_their_traces() {
+        let log = [
+            "[main/INFO]: fine",
+            "[main/WARN]: Failed to process texture",
+            "java.net.http.HttpTimeoutException: timed out",
+            "[Render thread/FATAL]: Error during pre-loading phase: Mod a requires b",
+            "Currently, b is not installed",
+            "[Render thread/ERROR]: Cowardly refusing to send event x to a broken mod state",
+            "[Render thread/INFO]: Stopping!",
+            "Exception in thread \"main\" java.lang.Error: x",
+            "\tat a.B.c(B.java:1)",
+        ];
+        assert_eq!(
+            error_lines(log),
+            vec![
+                "[Render thread/FATAL]: Error during pre-loading phase: Mod a requires b",
+                "Currently, b is not installed",
+                "Exception in thread \"main\" java.lang.Error: x",
+                "\tat a.B.c(B.java:1)",
+            ]
+        );
+    }
+
+    #[test]
+    fn neoforge_mod_loading_issue() {
+        // Taken from a real NeoForge 1.21.1 crash report.
+        let mut inp = input("");
+        inp.exit_code = Some(0);
+        inp.crash_report = Some((
+            PathBuf::from("crash-fml.txt"),
+            "---- Minecraft Crash Report ----
+// You're mean.
+
+Time: 2026-12-16 20:45:14
+Description: Mod loading failures have occurred; consult the issue messages for more details
+
+net.neoforged.neoforge.logging.CrashReportExtender$ModLoadingCrashException: Mod loading has failed
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Mod loading issue for: rgp_client --
+Details:
+\tMod file: /C:/Users/User/AppData/Roaming/B1 Launcher/instances/stoneblock/mods/plain.jar
+\tFailure message: Mod rgp_client requires ftblibrary 2101.1.3 or above
+\t\tCurrently, ftblibrary is not installed
+\t\t
+\tMod version: 3.0.0+mc21.1-neoforge
+\tMod issues URL: <No issues URL found>
+\tException message: <No associated exception found>
+
+-- System Details --
+Details:
+\tMinecraft Version: 1.21.1"
+                .into(),
+        ));
+        let d = analyze(&inp, &index());
+        assert_eq!(
+            d.causes,
+            vec![Cause::IncompatibleMods {
+                details: vec![
+                    "Mod rgp_client requires ftblibrary 2101.1.3 or above. Currently, ftblibrary is not installed".into()
+                ]
+            }]
+        );
+        assert_eq!(d.suspects[0].file_name, "plain.jar");
+        assert!(d.excerpt.contains("Mod loading issue for: rgp_client"));
+        assert!(!d.excerpt.contains("System Details"));
+    }
+
+    #[test]
     fn exception_under_a_warning_is_quiet() {
         // An optional mixin failed and was skipped; the game then ran out
         // of memory. Found by the tester agent.
@@ -1678,12 +1874,22 @@ java.net.http.HttpTimeoutException: request timed out
         println!("recognised by own class: {recognised}/{}", idx.mods.len());
         if let Ok(log) = std::env::var("B1_LOG") {
             let text = String::from_utf8_lossy(&std::fs::read(log).unwrap()).into_owned();
+            let crash_report = std::env::var("B1_REPORT").ok().map(|p| {
+                let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap()).into_owned();
+                (PathBuf::from(p), text)
+            });
             let input = CrashInput {
                 exit_code: Some(1),
                 log: text.lines().map(str::to_string).collect(),
+                crash_report,
                 ..Default::default()
             };
             println!("{:#?}", analyze(&input, &idx));
+            let errors = error_lines(input.log.iter().map(String::as_str));
+            println!("--- error lines: {} of {}", errors.len(), input.log.len());
+            for line in errors.iter().take(40) {
+                println!("{line}");
+            }
         }
     }
 

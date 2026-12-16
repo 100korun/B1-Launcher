@@ -28,17 +28,35 @@ pub fn crash(
         .is_some_and(|i| i.loader.supports_mods());
 
     let intro = match diagnosis.exit_code {
-        Some(code) => crate::tr!(
+        Some(code) if code != 0 => crate::tr!(
             "Игра завершилась с кодом {code}. Вот что удалось выяснить:",
             "The game exited with code {code}. Here is what we found:"
         ),
-        None => crate::core::i18n::t(
-            "Игра завершилась с ошибкой. Вот что удалось выяснить:",
-            "The game exited with an error. Here is what we found:",
+        _ => crate::core::i18n::t(
+            "Игра закрылась из-за ошибки. Вот что удалось выяснить:",
+            "The game closed because of an error. Here is what we found:",
         )
         .into(),
     };
-    ui.label(RichText::new(intro).color(theme::TEXT_DIM));
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(intro).color(theme::TEXT_DIM));
+        widgets::right_row(ui, |ui| {
+            if widgets::button(
+                ui,
+                crate::core::i18n::t("Скопировать для отправки", "Copy to send"),
+            )
+            .on_hover_text(crate::core::i18n::t(
+                "Причина, подозреваемые моды и начало отчёта об ошибке — чтобы вставить в чат",
+                "The cause, suspected mods and the start of the crash report, to paste into a chat",
+            ))
+            .clicked()
+            {
+                ui.ctx().copy_text(report_text(&diagnosis));
+                app.toasts
+                    .success(crate::core::i18n::t("Скопировано", "Copied"));
+            }
+        });
+    });
     ui.add_space(theme::SPACE_SM);
 
     let mut close = false;
@@ -191,6 +209,36 @@ pub fn crash(
 }
 
 /// Returns the Java version to switch to when its button is clicked.
+/// Plain text of a diagnosis for a chat message.
+fn report_text(d: &crate::core::crash::Diagnosis) -> String {
+    let mut out = String::from("B1 Launcher\n");
+    for cause in &d.causes {
+        out.push_str(&format!("- {}\n", cause.title()));
+        if let Cause::IncompatibleMods { details } = cause {
+            for line in details {
+                out.push_str(&format!("    {line}\n"));
+            }
+        }
+    }
+    for s in &d.suspects {
+        out.push_str(&crate::tr!(
+            "Подозреваемый мод: {} ({})\n",
+            "Suspected mod: {} ({})\n",
+            s.name,
+            s.file_name
+        ));
+    }
+    if let Some(e) = &d.exception {
+        out.push_str(&format!("{e}\n"));
+    }
+    if !d.excerpt.is_empty() {
+        out.push_str("\n```\n");
+        out.push_str(&d.excerpt);
+        out.push_str("\n```\n");
+    }
+    out
+}
+
 fn cause_card(ui: &mut Ui, cause: &Cause) -> Option<u32> {
     let mut java = None;
     theme::card_frame().show(ui, |ui| {

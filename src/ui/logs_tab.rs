@@ -19,6 +19,31 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
             app.toasts
                 .success(crate::core::i18n::t("Логи скопированы", "Logs copied"));
         }
+        if widgets::button(ui, crate::core::i18n::t("Копировать ошибки", "Copy errors"))
+            .on_hover_text(crate::core::i18n::t(
+                "Только строки с ошибками и стеки вызовов под ними",
+                "Only error lines and the stack traces under them",
+            ))
+            .clicked()
+        {
+            let errors = app
+                .states
+                .get(id)
+                .map(|s| {
+                    crate::core::crash::error_lines(s.logs.iter().map(String::as_str)).join("\n")
+                })
+                .unwrap_or_default();
+            if errors.is_empty() {
+                app.toasts.info(crate::core::i18n::t(
+                    "Ошибок в логе нет",
+                    "No errors in the log",
+                ));
+            } else {
+                ui.ctx().copy_text(errors);
+                app.toasts
+                    .success(crate::core::i18n::t("Ошибки скопированы", "Errors copied"));
+            }
+        }
         if widgets::button(ui, crate::core::i18n::t("Очистить", "Clear")).clicked() {
             app.state(id).logs.clear();
         }
