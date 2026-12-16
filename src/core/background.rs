@@ -25,9 +25,9 @@ const GRADIENT_HEIGHT: u32 = 400;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Background {
     /// Flat dark theme.
-    #[default]
     Plain,
-    /// Built-in blurred emerald gradient, generated in code.
+    /// Built-in blurred emerald gradient, generated in code (the default).
+    #[default]
     Emerald,
     /// An image copied into the launcher's `backgrounds/` folder.
     Image { file: String },
@@ -50,10 +50,10 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            background: Background::Plain,
-            dim: 10,
-            blur: 0,
-            panel_opacity: 55,
+            background: Background::Emerald,
+            dim: 50,
+            blur: 2,
+            panel_opacity: 50,
             custom_image: None,
         }
     }

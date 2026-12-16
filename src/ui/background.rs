@@ -279,24 +279,11 @@ fn presets(app: &mut App, ui: &mut Ui, a: &mut Appearance) -> bool {
     let mut pick_file = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        let plain = preset_card(
-            ui,
-            width,
-            crate::core::i18n::t("Стандартный тёмный", "Default dark"),
-            crate::core::i18n::t("Без фона", "No background"),
-            a.background == Background::Plain,
-            |p, r| {
-                p.rect_filled(r, 0.0, theme::BG);
-            },
-        );
-        if plain.clicked() {
-            picked = Some(Background::Plain);
-        }
         let em = preset_card(
             ui,
             width,
             crate::core::i18n::t("Изумрудный градиент", "Emerald gradient"),
-            crate::core::i18n::t("Встроенный", "Built-in"),
+            crate::core::i18n::t("По умолчанию", "Default"),
             a.background == Background::Emerald,
             |p, r| {
                 p.image(
@@ -309,6 +296,19 @@ fn presets(app: &mut App, ui: &mut Ui, a: &mut Appearance) -> bool {
         );
         if em.clicked() {
             picked = Some(Background::Emerald);
+        }
+        let plain = preset_card(
+            ui,
+            width,
+            crate::core::i18n::t("Тёмный", "Dark"),
+            crate::core::i18n::t("Без фона", "No background"),
+            a.background == Background::Plain,
+            |p, r| {
+                p.rect_filled(r, 0.0, theme::BG);
+            },
+        );
+        if plain.clicked() {
+            picked = Some(Background::Plain);
         }
         let is_image = matches!(a.background, Background::Image { .. });
         let tag = if a.custom_image.is_some() {
