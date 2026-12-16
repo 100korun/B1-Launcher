@@ -5,7 +5,7 @@ use eframe::egui::{self, Align, Layout, RichText, Ui};
 use super::{theme, widgets};
 use crate::app::App;
 use crate::core::account::{self, Account};
-use crate::core::config::{MAX_MEMORY_MB, MEMORY_STEP_MB, MIN_MEMORY_MB, Settings};
+use crate::core::config::{MEMORY_STEP_MB, MIN_MEMORY_MB, Settings};
 use crate::core::instance::{Instance, Loader};
 
 pub enum Dialog {
@@ -394,7 +394,7 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
         .show(ui, |ui| {
             ui.label("Память (RAM)");
             ui.add(
-                egui::Slider::new(&mut s.memory_mb, MIN_MEMORY_MB..=MAX_MEMORY_MB)
+                egui::Slider::new(&mut s.memory_mb, MIN_MEMORY_MB..=app.max_memory_mb)
                     .step_by(f64::from(MEMORY_STEP_MB))
                     .suffix(" МБ"),
             );

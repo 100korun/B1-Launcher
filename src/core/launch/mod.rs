@@ -198,7 +198,12 @@ pub async fn launch(
         separator,
     );
 
-    let memory = instance.memory_mb.unwrap_or(settings.memory_mb);
+    // A value saved on a bigger machine (or before the limit existed) must
+    // not ask for more memory than this computer has.
+    let memory = instance
+        .memory_mb
+        .unwrap_or(settings.memory_mb)
+        .min(crate::core::system::max_memory_mb());
     let mut user_args = args::split_user_args(&settings.jvm_args);
     user_args.extend(args::split_user_args(&instance.jvm_args));
 

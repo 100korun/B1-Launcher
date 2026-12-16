@@ -5,12 +5,13 @@ use eframe::egui::{self, RichText, Ui};
 use super::dialogs::Dialog;
 use super::{theme, widgets};
 use crate::app::App;
-use crate::core::config::{MAX_MEMORY_MB, MEMORY_STEP_MB, MIN_MEMORY_MB};
+use crate::core::config::{MEMORY_STEP_MB, MIN_MEMORY_MB};
 use crate::core::instance::Instance;
 use crate::core::tasks::Command;
 
 pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     let global_memory = app.config.settings.memory_mb;
+    let max_memory = app.max_memory_mb;
     let Some(instance) = app.config.instance_mut(id) else {
         return;
     };
@@ -72,7 +73,7 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                             }
                             if let Some(mem) = instance.memory_mb.as_mut() {
                                 let r = ui.add(
-                                    egui::Slider::new(mem, MIN_MEMORY_MB..=MAX_MEMORY_MB)
+                                    egui::Slider::new(mem, MIN_MEMORY_MB..=max_memory)
                                         .step_by(f64::from(MEMORY_STEP_MB))
                                         .suffix(" МБ"),
                                 );

@@ -209,6 +209,8 @@ pub struct App {
     pub stored_versions: LoadState<Vec<StoredVersion>>,
     pub background: crate::ui::background::BackgroundState,
     pub settings_tab: SettingsTab,
+    /// Memory slider limit: installed RAM minus a reserve for the system.
+    pub max_memory_mb: u32,
     pub launcher_update: LauncherUpdate,
     /// Window was minimized because a game started.
     hidden_for_game: bool,
@@ -262,6 +264,7 @@ impl App {
             stored_versions: LoadState::Idle,
             background: Default::default(),
             settings_tab: SettingsTab::General,
+            max_memory_mb: crate::core::system::max_memory_mb(),
             launcher_update: LauncherUpdate::Unknown,
             hidden_for_game: false,
         };

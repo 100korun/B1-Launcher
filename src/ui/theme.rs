@@ -64,7 +64,7 @@ pub const SPACE_XL: f32 = 28.0;
 pub const PANEL_MARGIN: i8 = 16;
 pub const CARD_MARGIN: i8 = 12;
 pub const BADGE_MARGIN_X: i8 = 6;
-pub const BADGE_MARGIN_Y: i8 = 2;
+pub const BADGE_HEIGHT: f32 = 18.0;
 
 pub const PLAY_BUTTON_SIZE: Vec2 = Vec2::new(132.0, ACTION_HEIGHT);
 pub const BUTTON_HEIGHT: f32 = 32.0;

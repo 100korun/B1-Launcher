@@ -8,23 +8,24 @@ use eframe::egui::{
 
 use super::theme;
 
-/// Small rounded label with colored text.
+/// Small rounded label with colored text. Painted at a fixed height and
+/// centred on the row, so it lines up with neighbouring text of any size.
 pub fn badge(ui: &mut Ui, text: impl Into<String>, color: Color32) -> Response {
-    egui::Frame::new()
-        .fill(theme::BADGE_BG)
-        .corner_radius(CornerRadius::same(theme::RADIUS_SM))
-        .inner_margin(Margin::symmetric(
-            theme::BADGE_MARGIN_X,
-            theme::BADGE_MARGIN_Y,
-        ))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(text.into())
-                    .color(color)
-                    .size(theme::FONT_SMALL),
-            )
-        })
-        .response
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), theme::body(theme::FONT_SMALL), color);
+    let size = egui::vec2(
+        galley.size().x + f32::from(theme::BADGE_MARGIN_X) * 2.0,
+        theme::BADGE_HEIGHT,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(theme::RADIUS_SM), theme::BADGE_BG);
+        ui.painter()
+            .galley(rect.center() - galley.size() / 2.0, galley, color);
+    }
+    response
 }
 
 /// Accent-filled primary button.
