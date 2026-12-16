@@ -42,12 +42,15 @@ pub fn crash(
     ui.add_space(theme::SPACE_SM);
 
     let mut close = false;
+    let mut use_java = None;
     egui::ScrollArea::vertical()
         .max_height(theme::CRASH_LIST_HEIGHT)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             for cause in &diagnosis.causes {
-                cause_card(ui, cause);
+                if let Some(major) = cause_card(ui, cause) {
+                    use_java = Some(major);
+                }
                 ui.add_space(theme::SPACE_XS);
             }
 
@@ -130,6 +133,17 @@ pub fn crash(
             }
         });
 
+    if let Some(major) = use_java {
+        if let Some(inst) = app.config.instance_mut(instance_id) {
+            inst.min_java = Some(major);
+            // The instance's own Java is what failed; automatic Java now.
+            inst.java_path = None;
+        }
+        app.save_config();
+        app.launch(instance_id);
+        return true;
+    }
+
     // Roll back: the newest snapshot is the state before the last change.
     if supports_mods {
         ui.add_space(theme::SPACE_SM);
@@ -176,7 +190,9 @@ pub fn crash(
     close
 }
 
-fn cause_card(ui: &mut Ui, cause: &Cause) {
+/// Returns the Java version to switch to when its button is clicked.
+fn cause_card(ui: &mut Ui, cause: &Cause) -> Option<u32> {
+    let mut java = None;
     theme::card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.add(egui::Label::new(RichText::new(cause.title()).color(theme::TEXT).strong()).wrap());
@@ -195,7 +211,21 @@ fn cause_card(ui: &mut Ui, cause: &Cause) {
                 );
             }
         }
+        if let Cause::JavaTooOld { needed: Some(n) } = cause {
+            ui.add_space(theme::SPACE_SM);
+            let label = crate::tr!("Скачать Java {n} и запустить", "Download Java {n} and play");
+            if widgets::primary_button(ui, &label, true)
+                .on_hover_text(crate::core::i18n::t(
+                    "Сборка будет запускаться на автоматической Java этой версии; своя Java сборки отключится. Вернуть можно в настройках сборки.",
+                    "The instance will run on automatic Java of this version; its custom Java is turned off. Change it back in the instance settings.",
+                ))
+                .clicked()
+            {
+                java = Some(*n);
+            }
+        }
     });
+    java
 }
 
 fn rollback_hint(app: &mut App, ui: &mut Ui, instance_id: &str, close: &mut bool) {

@@ -90,13 +90,15 @@ pub async fn launch(
     reporter: impl LaunchReporter,
     mut kill: oneshot::Receiver<()>,
 ) -> Result<Option<i32>> {
+    let share_options = req.settings.share_game_options;
+    let mc_version = req.instance.mc_version.clone();
     let (java_path, command, game_dir) = tokio::select! {
         prepared = prepare(net, paths, req, reporter.clone()) => prepared?,
         _ = &mut kill => return Err(LauncherError::Cancelled),
     };
     let r_line = reporter.clone();
     let r_started = reporter.clone();
-    process::run(
+    let result = process::run(
         &java_path,
         &command,
         &game_dir,
@@ -104,7 +106,17 @@ pub async fn launch(
         move || r_started.started(),
         kill,
     )
-    .await
+    .await;
+    if share_options {
+        // The settings the player left the game with go to other instances.
+        let paths = paths.clone();
+        let saved =
+            net::run_blocking(move || options::save_shared(&paths, &game_dir, &mc_version)).await;
+        if let Err(e) = saved {
+            tracing::warn!("could not remember game settings: {e}");
+        }
+    }
+    result
 }
 
 /// Downloads what is missing and builds the Java command line.
@@ -127,7 +139,16 @@ async fn prepare(
         let dir = game_dir.clone();
         let language = settings.language;
         let mc = instance.mc_version.clone();
-        net::run_blocking(move || options::ensure(&dir, language, &mc)).await?;
+        let share = settings.share_game_options;
+        let shared_paths = paths.clone();
+        net::run_blocking(move || {
+            if share && let Err(e) = options::apply_shared(&shared_paths, &dir, &mc) {
+                // Not worth failing the launch over.
+                tracing::warn!("could not apply shared game settings: {e}");
+            }
+            options::ensure(&dir, language, &mc)
+        })
+        .await?;
     }
 
     reporter.stage(
@@ -455,14 +476,21 @@ async fn resolve_java(
     major: u32,
     on_progress: impl Fn(u64, u64) + Send + Sync,
 ) -> Result<PathBuf> {
+    let not_empty = |p: &&str| !p.trim().is_empty();
+    // Set from the crash dialog when Java was too old: automatic Java of at
+    // least that version wins over the global Java path (only the
+    // instance's own path overrides it).
+    let forced_auto = instance.min_java.is_some();
+    let global = settings.java_path.as_deref().filter(|_| !forced_auto);
     let explicit = instance
         .java_path
         .as_deref()
-        .or(settings.java_path.as_deref())
-        .filter(|p| !p.trim().is_empty());
+        .filter(not_empty)
+        .or(global.filter(not_empty));
     if let Some(path) = explicit {
         return java::explicit_java(path);
     }
+    let major = major.max(instance.min_java.unwrap_or(0));
     java::ensure_managed(net, paths, major, on_progress).await
 }
 

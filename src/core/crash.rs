@@ -361,8 +361,8 @@ impl Cause {
             )
             .into(),
             Self::JavaTooOld { needed: Some(n) } => crate::tr!(
-                "Если в настройках указана своя Java, выберите автоматическую. Если ошибка повторится, значит Java {n} нужна моду, а не самой игре: установите Java {n} (например, с adoptium.net) и укажите путь к ней в настройках сборки.",
-                "If a custom Java is set in the settings, switch to automatic. If the error comes back, a mod needs Java {n} rather than the game itself: install Java {n} (for example from adoptium.net) and set its path in the instance settings."
+                "Лаунчер может сам скачать Java {n} и дальше запускать эту сборку на ней.",
+                "The launcher can download Java {n} and run this instance on it from now on."
             ),
             Self::JavaTooOld { needed: None } => t(
                 "Если в настройках указана своя Java, выберите автоматическую. Если ошибка повторится, более новая Java нужна моду: установите её и укажите путь в настройках сборки.",

@@ -129,6 +129,26 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
                                 instance.java_path = custom.then(String::new);
                                 save = true;
                             }
+                            if let Some(min) = instance.min_java
+                                && instance.java_path.is_none()
+                            {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(crate::tr!(
+                                            "Автоматическая Java не ниже {min} (нужна модам)",
+                                            "Automatic Java {min} or newer (mods need it)"
+                                        ))
+                                        .color(theme::TEXT_DIM),
+                                    );
+                                    if ui
+                                        .small_button(crate::core::i18n::t("Сбросить", "Reset"))
+                                        .clicked()
+                                    {
+                                        instance.min_java = None;
+                                        save = true;
+                                    }
+                                });
+                            }
                             if let Some(path) = instance.java_path.as_mut() {
                                 let r = ui.add(
                                     egui::TextEdit::singleline(path)

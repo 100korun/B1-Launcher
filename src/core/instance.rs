@@ -72,6 +72,10 @@ pub struct Instance {
     /// Overrides the global Java path.
     #[serde(default)]
     pub java_path: Option<String>,
+    /// Lowest Java version for automatic Java, when a mod needs a newer one
+    /// than the game itself.
+    #[serde(default)]
+    pub min_java: Option<u32>,
     #[serde(default)]
     pub created_at: u64,
     #[serde(default)]
@@ -99,6 +103,7 @@ impl Instance {
             memory_mb: None,
             jvm_args: String::new(),
             java_path: None,
+            min_java: None,
             created_at: now_unix(),
             last_played: None,
         }

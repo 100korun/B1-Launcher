@@ -35,6 +35,8 @@ pub struct Settings {
     /// Custom location for game data; `None` uses the default folder.
     pub data_dir: Option<PathBuf>,
     pub check_launcher_updates: bool,
+    /// Game settings (`options.txt`) carry over between instances.
+    pub share_game_options: bool,
     /// Launcher language; also the game's language on its first start.
     pub language: Language,
     pub appearance: Appearance,
@@ -50,6 +52,7 @@ impl Default for Settings {
             jvm_args: String::new(),
             data_dir: None,
             check_launcher_updates: true,
+            share_game_options: true,
             language: crate::core::i18n::system_language(),
             appearance: Appearance::default(),
         }

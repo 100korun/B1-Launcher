@@ -599,6 +599,17 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
             );
             ui.end_row();
 
+            ui.label(crate::core::i18n::t("Настройки игры", "Game settings"));
+            ui.checkbox(
+                &mut s.share_game_options,
+                crate::core::i18n::t("Общие для всех сборок", "Shared by all instances"),
+            )
+            .on_hover_text(crate::core::i18n::t(
+                "Масштаб интерфейса, прорисовка, звук, управление и другие настройки из игры запоминаются при выходе и переносятся в любую сборку при запуске. Пакеты ресурсов у каждой сборки свои.",
+                "GUI scale, render distance, sound, controls and other in-game settings are remembered on exit and carried into any instance on launch. Each instance keeps its own resource packs.",
+            ));
+            ui.end_row();
+
             ui.label(crate::core::i18n::t(
                 "При запуске игры",
                 "When the game starts",
