@@ -267,14 +267,7 @@ fn mod_row(
                 Layout::right_to_left(Align::Center),
                 |ui| {
                     ui.set_min_width(theme::ACTIONS_COLUMN);
-                    if ui
-                        .add_enabled(
-                            !disabled,
-                            egui::Button::new(RichText::new("Удалить").color(theme::DANGER))
-                                .frame(false),
-                        )
-                        .clicked()
-                    {
+                    if widgets::danger_ghost_button(ui, "Удалить", !disabled).clicked() {
                         action = Some(Action::Delete(Box::new(m.clone())));
                     }
                     if let Some(u) = update {

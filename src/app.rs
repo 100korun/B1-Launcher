@@ -162,7 +162,13 @@ pub enum Tab {
     Browse,
     Settings,
     Logs,
-    /// Window background; global, but reachable from every instance.
+}
+
+/// Tabs of the launcher settings dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsTab {
+    #[default]
+    General,
     Appearance,
 }
 
@@ -202,6 +208,7 @@ pub struct App {
     /// Folders in `minecraft/versions`, loaded when the versions dialog opens.
     pub stored_versions: LoadState<Vec<StoredVersion>>,
     pub background: crate::ui::background::BackgroundState,
+    pub settings_tab: SettingsTab,
     pub launcher_update: LauncherUpdate,
     /// Window was minimized because a game started.
     hidden_for_game: bool,
@@ -254,6 +261,7 @@ impl App {
             renaming: None,
             stored_versions: LoadState::Idle,
             background: Default::default(),
+            settings_tab: SettingsTab::General,
             launcher_update: LauncherUpdate::Unknown,
             hidden_for_game: false,
         };
@@ -857,16 +865,16 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let opacity = crate::ui::background::paint(self, ui);
+        let has_background = crate::ui::background::paint(self, ui);
         egui::Panel::left("sidebar")
             .exact_size(theme::SIDEBAR_WIDTH)
             .resizable(false)
             .show_separator_line(false)
-            .frame(theme::sidebar_frame(opacity))
+            .frame(theme::sidebar_frame())
             .show(ui, |ui| sidebar::show(self, ui));
 
         egui::CentralPanel::default()
-            .frame(theme::central_frame(opacity))
+            .frame(theme::central_frame(has_background))
             .show(ui, |ui| instance_view::show(self, ui));
 
         let ctx = ui.ctx().clone();

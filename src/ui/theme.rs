@@ -42,6 +42,8 @@ pub const HOVER_OVERLAY: Color32 = Color32::from_rgba_premultiplied(14, 14, 14, 
 pub const SELECTED_OVERLAY: Color32 = Color32::from_rgba_premultiplied(24, 24, 24, 24);
 /// Translucent card over the background (content blocks in the main area).
 pub const SURFACE: Color32 = Color32::from_rgba_premultiplied(17, 18, 21, 215);
+/// Avatar tile behind the account letter.
+pub const AVATAR_BG: Color32 = Color32::from_rgb(0x1F, 0x3A, 0x2A);
 /// Dark chip over thumbnails.
 pub const CHIP_BG: Color32 = Color32::from_rgba_premultiplied(10, 11, 13, 200);
 pub const SHADOW: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 110);
@@ -67,9 +69,10 @@ pub const BADGE_MARGIN_Y: i8 = 2;
 pub const PLAY_BUTTON_SIZE: Vec2 = Vec2::new(132.0, ACTION_HEIGHT);
 pub const BUTTON_HEIGHT: f32 = 32.0;
 pub const ROW_HEIGHT: f32 = 44.0;
-pub const PROGRESS_HEIGHT: f32 = 8.0;
+pub const PROGRESS_HEIGHT: f32 = 6.0;
 /// Reserved space for the launch progress / "game running" line.
-pub const STATUS_HEIGHT: f32 = 44.0;
+pub const STATUS_HEIGHT: f32 = 30.0;
+pub const STATUS_WIDTH: f32 = 420.0;
 pub const ICON_SM: f32 = 32.0;
 pub const DIALOG_WIDTH: f32 = 440.0;
 pub const DIALOG_WIDE: f32 = 560.0;
@@ -97,8 +100,7 @@ pub const AVATAR: f32 = 30.0;
 pub const LOGO: f32 = 24.0;
 /// Height of the "Играть" button and the folder button next to it.
 pub const ACTION_HEIGHT: f32 = 36.0;
-/// Appearance page: max content width, preset cards, slider rows.
-pub const APPEARANCE_WIDTH: f32 = 760.0;
+/// Appearance page: preset cards, slider rows.
 pub const PRESET_MIN_WIDTH: f32 = 150.0;
 pub const PRESET_THUMB: f32 = 78.0;
 pub const PRESET_LABEL: f32 = 38.0;
@@ -118,6 +120,13 @@ pub const TOGGLE_COLUMN: f32 = 44.0 + SPACE_SM * 3.0 + ICON_SM - 1.0;
 pub const LINE_HEIGHT: f32 = 17.0;
 pub const VERSION_COLUMN: f32 = 150.0;
 pub const ACTIONS_COLUMN: f32 = 150.0;
+/// Account menu.
+pub const MENU_WIDTH: f32 = 210.0;
+pub const MENU_ROW_HEIGHT: f32 = 34.0;
+pub const AVATAR_SM: f32 = 22.0;
+/// Tab bar label height and the minimum width of its count pill.
+pub const TAB_HEIGHT: f32 = 24.0;
+pub const BADGE_MIN_WIDTH: f32 = 18.0;
 /// Compact instance row in the sidebar.
 pub const INSTANCE_ROW_HEIGHT: f32 = 46.0;
 /// Gap between the toggle knob and its track.
@@ -141,7 +150,7 @@ pub const FONT_HEADING: f32 = 22.0;
 pub const FONT_BRAND: f32 = 15.0;
 pub const FONT_ROW: f32 = 13.5;
 pub const FONT_TITLE: f32 = 24.0;
-pub const FONT_PLAY: f32 = 14.5;
+pub const FONT_PLAY: f32 = 15.0;
 pub const FONT_MONO: f32 = 12.5;
 
 /// Family for headings; falls back to the regular font when no bold face exists.
@@ -164,7 +173,7 @@ pub fn install_fonts(ctx: &egui::Context) {
     let candidates: &[(&str, &str)] = if cfg!(windows) {
         &[(
             "C:\\Windows\\Fonts\\segoeui.ttf",
-            "C:\\Windows\\Fonts\\segoeuib.ttf",
+            "C:\\Windows\\Fonts\\seguisb.ttf",
         )]
     } else {
         &[
@@ -302,26 +311,53 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
+/// Opacity of panels over a custom background (1.0 for the plain theme).
+/// Set once per frame by the background painter; read by the frames below.
+static PANEL_OPACITY: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(1.0f32.to_bits());
+
+pub fn set_panel_opacity(opacity: f32) {
+    PANEL_OPACITY.store(
+        opacity.clamp(0.0, 1.0).to_bits(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+pub fn panel_opacity() -> f32 {
+    f32::from_bits(PANEL_OPACITY.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// A panel colour with the current panel opacity applied.
+pub fn translucent(color: Color32) -> Color32 {
+    color.gamma_multiply(panel_opacity())
+}
+
 /// Frame for the left sidebar.
 /// `opacity` < 1 lets a custom window background show through.
-pub fn sidebar_frame(opacity: f32) -> egui::Frame {
+pub fn sidebar_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(SIDEBAR_BG.gamma_multiply(opacity))
+        .fill(translucent(SIDEBAR_BG))
         .inner_margin(Margin::same(PANEL_MARGIN))
         .stroke(Stroke::new(STROKE, BORDER))
 }
 
 /// Frame for the main area.
-pub fn central_frame(opacity: f32) -> egui::Frame {
+/// The main area is see-through when a background is set; only the blocks
+/// inside it (cards, tables) get the panel opacity.
+pub fn central_frame(has_background: bool) -> egui::Frame {
     egui::Frame::new()
-        .fill(BG.gamma_multiply(opacity))
+        .fill(if has_background {
+            Color32::TRANSPARENT
+        } else {
+            BG
+        })
         .inner_margin(Margin::symmetric(PANEL_MARGIN + 8, PANEL_MARGIN))
 }
 
 /// Translucent block over the window background (appearance page, lists).
 pub fn surface_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(SURFACE)
+        .fill(translucent(SURFACE))
         .stroke(Stroke::new(STROKE, BORDER))
         .corner_radius(CornerRadius::same(RADIUS_LG))
         .inner_margin(Margin::same(PANEL_MARGIN + 4))
@@ -335,7 +371,7 @@ pub fn table_frame() -> egui::Frame {
 /// Frame for cards and grouped blocks.
 pub fn card_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(CARD)
+        .fill(translucent(CARD))
         .stroke(Stroke::new(STROKE, BORDER))
         .corner_radius(CornerRadius::same(RADIUS_LG))
         .inner_margin(Margin::same(CARD_MARGIN))

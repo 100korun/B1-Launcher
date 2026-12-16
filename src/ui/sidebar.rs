@@ -4,7 +4,7 @@ use eframe::egui::{self, Align, CornerRadius, Layout, RichText, Sense, Stroke, U
 
 use super::dialogs::Dialog;
 use super::{theme, widgets};
-use crate::app::{App, LauncherUpdate, RunStatus, Tab};
+use crate::app::{App, LauncherUpdate, RunStatus};
 use crate::core::instance::Loader;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -16,20 +16,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 .font(theme::heading(theme::FONT_BRAND))
                 .color(theme::TEXT),
         );
-        widgets::right_row(ui, |ui| {
-            let bg = widgets::icon_text_button(
-                ui,
-                widgets::Icon::Image,
-                "Фон",
-                theme::HOVER_OVERLAY,
-                theme::TEXT,
-                Stroke::new(theme::STROKE, theme::BORDER_STRONG),
-                theme::ICON_GHOST + theme::SPACE_XS,
-            );
-            if bg.on_hover_text("Фон и оформление").clicked() {
-                app.tab = Tab::Appearance;
-            }
-        });
     });
     ui.add_space(theme::SPACE_SM);
     full_width_separator(ui);
@@ -135,72 +121,77 @@ fn instance_list(app: &mut App, ui: &mut Ui) {
         };
         ui.painter()
             .rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
-        let inner = rect.shrink2(egui::vec2(theme::SPACE + 2.0, theme::SPACE_SM - 1.0));
-        let mut row = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(inner)
-                .layout(Layout::top_down(Align::Min)),
-        );
-        row.spacing_mut().item_spacing.y = 1.0;
-        row.horizontal(|ui| {
-            match renaming.as_mut() {
-                Some((rid, buf)) if *rid == inst.id => {
-                    let r = ui.add(
-                        egui::TextEdit::singleline(buf)
-                            .desired_width(ui.available_width())
-                            .char_limit(48),
-                    );
-                    if !r.has_focus() && !r.lost_focus() {
-                        r.request_focus();
-                    }
-                    let (enter, esc) = ui.input(|i| {
-                        (
-                            i.key_pressed(egui::Key::Enter),
-                            i.key_pressed(egui::Key::Escape),
-                        )
-                    });
-                    if esc {
-                        finish_rename = Some(None);
-                    } else if enter || r.lost_focus() {
-                        finish_rename = Some(Some(buf.clone()));
-                    }
-                }
-                _ => {
-                    let name = RichText::new(&inst.name)
-                        .font(theme::heading(theme::FONT_ROW))
-                        .color(theme::TEXT);
-                    ui.add(egui::Label::new(name).truncate().selectable(false));
-                }
-            }
-            if running || preparing {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let color = if running {
-                        theme::ACCENT
-                    } else {
-                        theme::WARNING
-                    };
-                    let (dot, _) = ui.allocate_exact_size(
-                        egui::vec2(theme::SPACE_SM, theme::SPACE_SM),
-                        Sense::hover(),
-                    );
-                    ui.painter()
-                        .circle_filled(dot.center(), theme::SPACE_XS, color);
-                });
-            }
-        });
+        let pad_x = theme::SPACE + 2.0;
+        let is_renaming = matches!(renaming.as_ref(), Some((rid, _)) if *rid == inst.id);
         let subtitle = match inst.loader {
             Loader::Vanilla => inst.mc_version.clone(),
             loader => format!("{} · {}", inst.mc_version, loader.label()),
         };
-        row.add(
-            egui::Label::new(
-                RichText::new(subtitle)
-                    .color(theme::TEXT_DIM)
-                    .size(theme::FONT_SMALL),
-            )
-            .truncate()
-            .selectable(false),
+        // Two lines, centred as a block in the row.
+        let name_h = theme::FONT_ROW + 4.0;
+        let sub_h = theme::FONT_SMALL + 3.0;
+        let top = rect.center().y - (name_h + sub_h) / 2.0;
+        let text_width = rect.width() - pad_x * 2.0 - theme::SPACE;
+        if let Some((_, buf)) = renaming.as_mut().filter(|_| is_renaming) {
+            let edit_rect = egui::Rect::from_min_size(
+                egui::pos2(rect.left() + pad_x - 4.0, top - 3.0),
+                egui::vec2(rect.width() - pad_x * 2.0 + 8.0, name_h + 4.0),
+            );
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(edit_rect));
+            let r = child.add(
+                egui::TextEdit::singleline(buf)
+                    .desired_width(edit_rect.width())
+                    .char_limit(48),
+            );
+            if !r.has_focus() && !r.lost_focus() {
+                r.request_focus();
+            }
+            let (enter, esc) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Enter),
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            if esc {
+                finish_rename = Some(None);
+            } else if enter || r.lost_focus() {
+                finish_rename = Some(Some(buf.clone()));
+            }
+        } else {
+            let name = widgets::elided_galley(
+                ui,
+                &inst.name,
+                theme::heading(theme::FONT_ROW),
+                theme::TEXT,
+                text_width,
+            );
+            ui.painter()
+                .galley(egui::pos2(rect.left() + pad_x, top), name, theme::TEXT);
+        }
+        let sub = widgets::elided_galley(
+            ui,
+            &subtitle,
+            theme::body(theme::FONT_SMALL),
+            theme::TEXT_DIM,
+            text_width,
         );
+        ui.painter().galley(
+            egui::pos2(rect.left() + pad_x, top + name_h + 1.0),
+            sub,
+            theme::TEXT_DIM,
+        );
+        if running || preparing {
+            let color = if running {
+                theme::ACCENT
+            } else {
+                theme::WARNING
+            };
+            ui.painter().circle_filled(
+                egui::pos2(rect.right() - pad_x, rect.center().y),
+                theme::SPACE_XS,
+                color,
+            );
+        }
 
         if is_selected {
             let rect = response.rect;
@@ -306,22 +297,7 @@ fn account_bar(app: &mut App, ui: &mut Ui) {
         .selected_account()
         .map(|a| a.kind_label().to_string());
     let row = ui.horizontal(|ui| {
-        // Avatar tile with the first letter.
-        let (tile, _) = ui.allocate_exact_size(egui::Vec2::splat(theme::AVATAR), Sense::hover());
-        ui.painter()
-            .rect_filled(tile, CornerRadius::same(theme::RADIUS), theme::CARD_HOVER);
-        let letter = name
-            .as_deref()
-            .and_then(|n| n.chars().next())
-            .map(|c| c.to_uppercase().to_string())
-            .unwrap_or_else(|| "?".into());
-        ui.painter().text(
-            tile.center(),
-            egui::Align2::CENTER_CENTER,
-            letter,
-            theme::heading(theme::FONT_BODY),
-            theme::TEXT,
-        );
+        widgets::avatar(ui, name.as_deref(), theme::AVATAR);
 
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -349,17 +325,45 @@ fn account_bar(app: &mut App, ui: &mut Ui) {
                 widgets::ghost_icon_button(ui, widgets::Icon::UpDown).on_hover_text("Сменить ник");
             let mut choose = None;
             let mut manage = false;
-            egui::Popup::menu(&switch).show(|ui| {
+            egui::Popup::menu(&switch).gap(theme::SPACE_XS).show(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
                 for (i, acc) in app.config.accounts.iter().enumerate() {
                     let selected = app.config.selected_account == Some(i);
-                    if ui.selectable_label(selected, acc.name()).clicked() {
+                    let row = widgets::menu_row(
+                        ui,
+                        |ui| widgets::avatar(ui, Some(acc.name()), theme::AVATAR_SM),
+                        acc.name(),
+                        selected,
+                    );
+                    if row.clicked() {
                         choose = Some(i);
                     }
                 }
                 if !app.config.accounts.is_empty() {
                     ui.separator();
                 }
-                if ui.selectable_label(false, "Управление никами…").clicked() {
+                let manage_row = widgets::menu_row(
+                    ui,
+                    |ui| {
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::Vec2::splat(theme::AVATAR_SM),
+                            Sense::hover(),
+                        );
+                        let icon = egui::Rect::from_center_size(
+                            r.center(),
+                            egui::Vec2::splat(theme::ICON_GLYPH),
+                        );
+                        widgets::paint_icon(
+                            ui.painter(),
+                            icon,
+                            widgets::Icon::Plus,
+                            theme::TEXT_DIM,
+                        );
+                    },
+                    "Управление никами…",
+                    false,
+                );
+                if manage_row.clicked() {
                     manage = true;
                 }
             });

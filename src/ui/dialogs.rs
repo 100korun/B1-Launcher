@@ -75,7 +75,8 @@ impl Dialog {
         }))
     }
 
-    pub fn settings(app: &App) -> Self {
+    pub fn settings(app: &mut App) -> Self {
+        app.settings_tab = crate::app::SettingsTab::General;
         Self::Settings(Box::new(app.config.settings.clone()))
     }
 
@@ -364,6 +365,29 @@ fn version_picker(app: &mut App, ui: &mut Ui, form: &mut NewInstanceForm) {
 }
 
 fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
+    use crate::app::SettingsTab;
+    let items = [
+        (SettingsTab::General, "Основные", None),
+        (SettingsTab::Appearance, "Оформление", None),
+    ];
+    widgets::tab_bar(ui, &items, &mut app.settings_tab, 0.0);
+    ui.add_space(theme::SPACE);
+    if app.settings_tab == SettingsTab::Appearance {
+        super::background::page(app, ui);
+        ui.add_space(theme::SPACE);
+        let mut close = false;
+        widgets::right_row(ui, |ui| {
+            close = widgets::button(ui, "Готово").clicked();
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.label(
+                    RichText::new("Оформление применяется сразу")
+                        .color(theme::TEXT_FAINT)
+                        .size(theme::FONT_SMALL),
+                );
+            });
+        });
+        return if close { Outcome::Close } else { Outcome::Keep };
+    }
     egui::Grid::new("settings")
         .num_columns(2)
         .spacing([theme::SPACE_LG, theme::SPACE])
@@ -489,7 +513,10 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
         if let Some(path) = s.java_path.as_mut() {
             *path = path.trim().trim_matches('"').to_string();
         }
+        // Appearance is edited live on its own tab; keep the current one.
+        let appearance = app.config.settings.appearance.clone();
         app.config.settings = s.clone();
+        app.config.settings.appearance = appearance;
         app.save_config();
         app.toasts.success("Настройки сохранены");
         return Outcome::Close;

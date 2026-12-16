@@ -37,11 +37,13 @@ fn current(app: &App) -> Appearance {
     app.config.settings.appearance.clone()
 }
 
-/// Paints the background behind the panels and returns the panel opacity.
-pub fn paint(app: &mut App, ui: &mut Ui) -> f32 {
+/// Paints the background behind the panels and sets the panel opacity.
+/// Returns whether a background is shown.
+pub fn paint(app: &mut App, ui: &mut Ui) -> bool {
     let appearance = current(app);
     if appearance.background == Background::Plain {
-        return 1.0;
+        theme::set_panel_opacity(1.0);
+        return false;
     }
     let key = (appearance.background.clone(), appearance.effective_blur());
     if app.background.shown.as_ref() != Some(&key) && app.background.pending.is_none() {
@@ -69,7 +71,8 @@ pub fn paint(app: &mut App, ui: &mut Ui) -> f32 {
     }
     let dim = f32::from(appearance.dim) / 100.0;
     painter.rect_filled(rect, 0.0, Color32::from_black_alpha((dim * 255.0) as u8));
-    f32::from(appearance.panel_opacity) / 100.0
+    theme::set_panel_opacity(f32::from(appearance.panel_opacity) / 100.0);
+    true
 }
 
 /// UV rectangle that fills `target` with the image, cropping the overflow.
@@ -127,11 +130,9 @@ pub fn page(app: &mut App, ui: &mut Ui) {
     let mut a = app.config.settings.appearance.clone();
     let mut changed = false;
     let mut save = false;
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_max_width(theme::APPEARANCE_WIDTH);
-            theme::surface_frame().show(ui, |ui| {
+    {
+        {
+            ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
@@ -168,9 +169,9 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                     save = true;
                 }
             });
-            ui.add_space(theme::SPACE);
+            ui.add_space(theme::SPACE_LG);
 
-            theme::surface_frame().show(ui, |ui| {
+            ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
                 let custom = a.background != Background::Plain;
                 let image = matches!(a.background, Background::Image { .. });
@@ -193,7 +194,7 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                     ),
                     (
                         "Плотность панелей",
-                        "Прозрачность сайдбара и списков",
+                        "Сайдбар, списки и карточки",
                         &mut a.panel_opacity,
                         OPACITY_MIN..=OPACITY_MAX,
                         " %",
@@ -213,7 +214,8 @@ pub fn page(app: &mut App, ui: &mut Ui) {
                     );
                 }
             });
-        });
+        }
+    }
     if changed {
         app.config.settings.appearance = a;
     }

@@ -140,6 +140,7 @@ pub enum Icon {
     UpDown,
     Image,
     Play,
+    Check,
 }
 
 /// Draws `icon` inside the square `rect`.
@@ -208,6 +209,9 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: 
                 (0.86, 0.74),
             ]);
             painter.circle_filled(p(0.66, 0.36), rect.width() * 0.06, color);
+        }
+        Icon::Check => {
+            line(&[(0.2, 0.52), (0.42, 0.74), (0.82, 0.28)]);
         }
         Icon::Play => {
             let points = vec![p(0.28, 0.18), p(0.82, 0.5), p(0.28, 0.82)];
@@ -328,8 +332,8 @@ pub fn gear_button(ui: &mut Ui) -> Response {
 pub fn logo(ui: &mut Ui, size: f32) -> Response {
     ui.add(
         egui::Image::from_bytes(
-            "bytes://b1-logo.png",
-            include_bytes!("../../assets/icon-256.png").as_slice(),
+            "bytes://b1-logo-48.png",
+            include_bytes!("../../assets/logo-48.png").as_slice(),
         )
         .fit_to_exact_size(egui::Vec2::splat(size)),
     )
@@ -599,16 +603,209 @@ pub fn app_icon() -> Option<Arc<IconData>> {
     }))
 }
 
-/// Small green pill with a number (mod count on the tab).
-pub fn count_badge(ui: &mut Ui, n: usize) {
-    let text = RichText::new(n.to_string())
-        .color(theme::ACCENT)
-        .size(theme::FONT_SMALL);
-    egui::Frame::new()
-        .fill(theme::ACCENT_DIM)
-        .corner_radius(CornerRadius::same(theme::RADIUS_LG))
-        .inner_margin(Margin::symmetric(theme::BADGE_MARGIN_X, 0))
-        .show(ui, |ui| ui.add(egui::Label::new(text).selectable(false)));
+/// Underlined tab bar with hover feedback. `rule_overhang` extends the rule
+/// under the tabs past the ui edges (to reach panel borders).
+pub fn tab_bar<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    items: &[(T, &str, Option<usize>)],
+    current: &mut T,
+    rule_overhang: f32,
+) {
+    let mut underline = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::SPACE_LG;
+        for &(tab, label, count) in items {
+            let selected = *current == tab;
+            let font = if selected {
+                theme::heading(theme::FONT_BODY)
+            } else {
+                theme::body(theme::FONT_BODY)
+            };
+            let galley = ui
+                .painter()
+                .layout_no_wrap(label.to_string(), font, theme::TEXT);
+            let badge_w = count.map_or(0.0, |n| {
+                theme::SPACE_XS * 2.0 + theme::BADGE_MIN_WIDTH.max(n.to_string().len() as f32 * 7.0)
+            });
+            let size = egui::vec2(galley.size().x + badge_w, theme::TAB_HEIGHT);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            let color = if selected || response.hovered() {
+                theme::TEXT
+            } else {
+                theme::TEXT_DIM
+            };
+            let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+            ui.painter().galley(text_pos, galley.clone(), color);
+            if let Some(n) = count {
+                let pill = egui::Rect::from_min_size(
+                    egui::pos2(
+                        rect.left() + galley.size().x + theme::SPACE_XS + 2.0,
+                        rect.center().y - 9.0,
+                    ),
+                    egui::vec2(badge_w - theme::SPACE_XS - 2.0, 18.0),
+                );
+                ui.painter().rect_filled(
+                    pill,
+                    CornerRadius::same(theme::RADIUS_LG),
+                    theme::ACCENT_DIM,
+                );
+                ui.painter().text(
+                    pill.center(),
+                    Align2::CENTER_CENTER,
+                    n.to_string(),
+                    theme::body(theme::FONT_SMALL),
+                    theme::ACCENT,
+                );
+            }
+            if selected {
+                underline = Some(rect.x_range());
+            } else if response.hovered() {
+                let y = ui.max_rect().top() + theme::TAB_HEIGHT + theme::SPACE_XS;
+                ui.painter().hline(
+                    rect.x_range(),
+                    y - theme::STROKE_THICK / 2.0,
+                    Stroke::new(theme::STROKE_THICK, theme::BORDER_STRONG),
+                );
+            }
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                *current = tab;
+            }
+        }
+    });
+    let y = ui.cursor().top() + theme::SPACE_XS;
+    let rect = ui.max_rect();
+    ui.painter().hline(
+        (rect.left() - rule_overhang)..=(rect.right() + rule_overhang),
+        y,
+        Stroke::new(theme::STROKE, theme::BORDER),
+    );
+    if let Some(x) = underline {
+        ui.painter().hline(
+            x,
+            y - theme::STROKE_THICK / 2.0,
+            Stroke::new(theme::STROKE_THICK, theme::ACCENT),
+        );
+    }
+    ui.add_space(theme::SPACE_XS + theme::STROKE);
+}
+
+/// Red text button for destructive row actions; fills on hover.
+pub fn danger_ghost_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    let galley = ui.painter().layout_no_wrap(
+        text.to_string(),
+        theme::body(theme::FONT_BUTTON),
+        theme::DANGER,
+    );
+    let size = egui::vec2(
+        galley.size().x + theme::SPACE * 2.0,
+        theme::BUTTON_HEIGHT - 4.0,
+    );
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    if ui.is_rect_visible(rect) {
+        let hovered = enabled && response.hovered();
+        if hovered {
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(theme::RADIUS),
+                theme::DANGER_DIM,
+                Stroke::new(theme::STROKE, theme::DANGER),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let color = if enabled {
+            theme::DANGER
+        } else {
+            theme::TEXT_FAINT
+        };
+        ui.painter()
+            .galley(rect.center() - galley.size() / 2.0, galley, color);
+    }
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+/// Square tile with the first letter of a name (account avatar).
+pub fn avatar(ui: &mut Ui, name: Option<&str>, size: f32) {
+    let (tile, _) = ui.allocate_exact_size(egui::Vec2::splat(size), Sense::hover());
+    ui.painter()
+        .rect_filled(tile, CornerRadius::same(theme::RADIUS), theme::AVATAR_BG);
+    let letter = name
+        .and_then(|n| n.chars().next())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".into());
+    ui.painter().text(
+        tile.center(),
+        Align2::CENTER_CENTER,
+        letter,
+        theme::heading(size * 0.45),
+        theme::ACCENT,
+    );
+}
+
+/// One row of a custom popup menu: optional leading widget, label, optional
+/// trailing check mark. Highlights on hover; returns the click response.
+pub fn menu_row(
+    ui: &mut Ui,
+    leading: impl FnOnce(&mut Ui),
+    label: &str,
+    checked: bool,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(theme::MENU_WIDTH, theme::MENU_ROW_HEIGHT),
+        Sense::click(),
+    );
+    if response.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(theme::RADIUS),
+            theme::HOVER_OVERLAY,
+        );
+    }
+    let inner = rect.shrink2(egui::vec2(theme::SPACE_SM, 0.0));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = theme::SPACE_SM;
+    leading(&mut child);
+    child.add(
+        egui::Label::new(RichText::new(label).color(theme::TEXT))
+            .truncate()
+            .selectable(false),
+    );
+    if checked {
+        let icon = egui::Rect::from_center_size(
+            egui::pos2(inner.right() - theme::ICON_GLYPH / 2.0, rect.center().y),
+            egui::Vec2::splat(theme::ICON_GLYPH),
+        );
+        paint_icon(ui.painter(), icon, Icon::Check, theme::ACCENT);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Single-line text cut with "…" to fit `max_width`.
+pub fn elided_galley(
+    ui: &Ui,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    max_width: f32,
+) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(max_width);
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 /// "сегодня, 21:40", "вчера, 21:40" or "12.12.2026" in local time.
