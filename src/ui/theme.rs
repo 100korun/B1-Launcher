@@ -68,10 +68,9 @@ pub const PLAY_BUTTON_SIZE: Vec2 = Vec2::new(132.0, ACTION_HEIGHT);
 pub const BUTTON_HEIGHT: f32 = 32.0;
 pub const ROW_HEIGHT: f32 = 44.0;
 pub const PROGRESS_HEIGHT: f32 = 8.0;
+/// Reserved space for the launch progress / "game running" line.
+pub const STATUS_HEIGHT: f32 = 44.0;
 pub const ICON_SM: f32 = 32.0;
-pub const ICON_LG: f32 = 64.0;
-pub const CARD_MIN_WIDTH: f32 = 300.0;
-pub const CARD_HEIGHT: f32 = 132.0;
 pub const DIALOG_WIDTH: f32 = 440.0;
 pub const DIALOG_WIDE: f32 = 560.0;
 pub const TOAST_WIDTH: f32 = 340.0;
@@ -105,10 +104,22 @@ pub const PRESET_THUMB: f32 = 78.0;
 pub const PRESET_LABEL: f32 = 38.0;
 pub const SLIDER_LABEL_WIDTH: f32 = 210.0;
 pub const SLIDER_VALUE_WIDTH: f32 = 56.0;
+/// Catalog list rows.
+pub const CATALOG_ROW_HEIGHT: f32 = 72.0;
+pub const CATALOG_ICON: f32 = 48.0;
+/// Downloads + install button column.
+pub const CATALOG_RIGHT_WIDTH: f32 = 250.0;
+/// Installed mods table.
+pub const TABLE_HEADER_HEIGHT: f32 = 30.0;
+pub const MOD_ROW_HEIGHT: f32 = 48.0;
+/// Toggle, gaps and icon in front of the mod title (header alignment).
+pub const TOGGLE_COLUMN: f32 = 44.0 + SPACE_SM * 3.0 + ICON_SM - 1.0;
+/// Height of one text line in table cells.
+pub const LINE_HEIGHT: f32 = 17.0;
+pub const VERSION_COLUMN: f32 = 150.0;
+pub const ACTIONS_COLUMN: f32 = 150.0;
 /// Compact instance row in the sidebar.
 pub const INSTANCE_ROW_HEIGHT: f32 = 46.0;
-/// Icon size in the installed mods list.
-pub const MOD_ROW_ICON: f32 = ICON_SM + 8.0;
 /// Gap between the toggle knob and its track.
 pub const TOGGLE_INSET: f32 = 3.0;
 /// Text field widths in dialogs and settings.
@@ -314,6 +325,11 @@ pub fn surface_frame() -> egui::Frame {
         .stroke(Stroke::new(STROKE, BORDER))
         .corner_radius(CornerRadius::same(RADIUS_LG))
         .inner_margin(Margin::same(PANEL_MARGIN + 4))
+}
+
+/// Table container: like `surface_frame` but with tighter vertical padding.
+pub fn table_frame() -> egui::Frame {
+    surface_frame().inner_margin(Margin::symmetric(PANEL_MARGIN, SPACE_XS as i8))
 }
 
 /// Frame for cards and grouped blocks.

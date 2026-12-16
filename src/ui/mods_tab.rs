@@ -75,21 +75,29 @@ pub fn show(app: &mut App, ui: &mut Ui, id: &str) {
     let busy = app.state(id).mods.busy || app.state(id).mods.updating;
 
     let mut action = None;
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            for m in list.iter().filter(|m| {
-                filter.is_empty()
-                    || m.title().to_lowercase().contains(&filter)
-                    || m.local.file_name.to_lowercase().contains(&filter)
-            }) {
-                let update = updates.iter().find(|u| u.path == m.local.path);
-                if let Some(a) = mod_row(ui, m, update, locked || busy) {
-                    action = Some(a);
+    let shown: Vec<&InstalledMod> = list
+        .iter()
+        .filter(|m| {
+            filter.is_empty()
+                || m.title().to_lowercase().contains(&filter)
+                || m.local.file_name.to_lowercase().contains(&filter)
+        })
+        .collect();
+    theme::table_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        table_header(ui);
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for m in shown {
+                    separator(ui);
+                    let update = updates.iter().find(|u| u.path == m.local.path);
+                    if let Some(a) = mod_row(ui, m, update, locked || busy) {
+                        action = Some(a);
+                    }
                 }
-                ui.add_space(theme::SPACE_XS);
-            }
-        });
+            });
+    });
 
     match action {
         Some(Action::Toggle(m, enabled)) => app.set_mod_enabled(id, m.local.path.clone(), enabled),
@@ -168,6 +176,41 @@ fn toolbar(app: &mut App, ui: &mut Ui, id: &str, locked: bool) {
     });
 }
 
+fn table_header(ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        ui.set_height(theme::TABLE_HEADER_HEIGHT);
+        let head = |t: &str| {
+            RichText::new(t)
+                .color(theme::TEXT_FAINT)
+                .size(theme::FONT_SMALL)
+        };
+        ui.add_space(theme::TOGGLE_COLUMN);
+        ui.label(head("МОД"));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(theme::ACTIONS_COLUMN);
+            ui.allocate_ui_with_layout(
+                egui::vec2(theme::VERSION_COLUMN, theme::TABLE_HEADER_HEIGHT),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_min_width(theme::VERSION_COLUMN);
+                    ui.label(head("ВЕРСИЯ"));
+                },
+            );
+        });
+    });
+}
+
+fn separator(ui: &mut Ui) {
+    let rect = ui.max_rect();
+    let y = ui.cursor().top();
+    ui.painter().hline(
+        rect.x_range(),
+        y,
+        egui::Stroke::new(theme::STROKE, theme::BORDER),
+    );
+    ui.add_space(theme::STROKE);
+}
+
 fn mod_row(
     ui: &mut Ui,
     m: &InstalledMod,
@@ -176,76 +219,105 @@ fn mod_row(
 ) -> Option<Action> {
     let mut action = None;
     let title = m.title();
-    let frame = theme::card_frame().inner_margin(egui::Margin::symmetric(
-        theme::CARD_MARGIN,
-        theme::CARD_MARGIN / 2 + 2,
-    ));
-    frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            let icon = m.project.as_ref().and_then(|p| p.icon_url.as_deref());
-            widgets::mod_icon(ui, icon, &title, theme::MOD_ROW_ICON);
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    let color = if m.local.enabled {
-                        theme::TEXT
-                    } else {
-                        theme::TEXT_FAINT
-                    };
-                    ui.label(RichText::new(&title).color(color).strong());
-                    if let Some(v) = &m.version {
-                        ui.label(
-                            RichText::new(&v.version_number)
-                                .color(theme::TEXT_DIM)
-                                .size(theme::FONT_SMALL),
-                        );
-                    }
-                    if m.project.is_none() {
-                        widgets::badge(ui, "не с Modrinth", theme::TEXT_FAINT);
-                    }
-                });
+    ui.horizontal(|ui| {
+        ui.set_height(theme::MOD_ROW_HEIGHT);
+        let mut on = m.local.enabled;
+        if widgets::toggle(ui, &mut on, !disabled)
+            .on_hover_text(if m.local.enabled {
+                "Выключить мод"
+            } else {
+                "Включить мод"
+            })
+            .changed()
+        {
+            action = Some(Action::Toggle(Box::new(m.clone()), on));
+        }
+        ui.add_space(theme::SPACE_SM);
+        let icon = m.project.as_ref().and_then(|p| p.icon_url.as_deref());
+        widgets::mod_icon(ui, icon, &title, theme::ICON_SM);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.horizontal(|ui| {
+                let color = if m.local.enabled {
+                    theme::TEXT
+                } else {
+                    theme::TEXT_FAINT
+                };
                 ui.label(
+                    RichText::new(&title)
+                        .font(theme::heading(theme::FONT_ROW))
+                        .color(color),
+                );
+                if m.project.is_none() {
+                    widgets::badge(ui, "не с Modrinth", theme::TEXT_FAINT);
+                }
+            });
+            ui.add(
+                egui::Label::new(
                     RichText::new(&m.local.file_name)
                         .color(theme::TEXT_FAINT)
                         .size(theme::FONT_SMALL),
-                );
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(
-                        !disabled,
-                        egui::Button::new(RichText::new("Удалить").color(theme::DANGER))
-                            .frame(false),
-                    )
-                    .clicked()
-                {
-                    action = Some(Action::Delete(Box::new(m.clone())));
-                }
-                let mut on = m.local.enabled;
-                if widgets::toggle(ui, &mut on, !disabled)
-                    .on_hover_text(if m.local.enabled {
-                        "Выключить мод"
-                    } else {
-                        "Включить мод"
-                    })
-                    .changed()
-                {
-                    action = Some(Action::Toggle(Box::new(m.clone()), on));
-                }
-                if let Some(u) = update {
-                    let label = format!("Обновить до {}", u.new_version);
-                    let hint = match &u.current_version {
-                        Some(cur) => format!("Сейчас установлена {cur}"),
-                        None => "Скачать новую версию".to_string(),
-                    };
-                    if widgets::primary_button(ui, &label, !disabled)
-                        .on_hover_text(hint)
+                )
+                .truncate(),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(theme::ACTIONS_COLUMN, theme::MOD_ROW_HEIGHT),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.set_min_width(theme::ACTIONS_COLUMN);
+                    if ui
+                        .add_enabled(
+                            !disabled,
+                            egui::Button::new(RichText::new("Удалить").color(theme::DANGER))
+                                .frame(false),
+                        )
                         .clicked()
                     {
-                        action = Some(Action::Update(Box::new(u.clone())));
+                        action = Some(Action::Delete(Box::new(m.clone())));
                     }
-                }
-            });
+                    if let Some(u) = update {
+                        let hint = match &u.current_version {
+                            Some(cur) => format!("Сейчас установлена {cur}"),
+                            None => "Скачать новую версию".to_string(),
+                        };
+                        if widgets::primary_button(ui, "Обновить", !disabled)
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            action = Some(Action::Update(Box::new(u.clone())));
+                        }
+                    }
+                },
+            );
+            ui.allocate_ui_with_layout(
+                egui::vec2(theme::VERSION_COLUMN, theme::MOD_ROW_HEIGHT),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_min_width(theme::VERSION_COLUMN);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    let lines = if update.is_some() { 2.0 } else { 1.0 };
+                    ui.add_space((theme::MOD_ROW_HEIGHT - lines * theme::LINE_HEIGHT) / 2.0);
+                    let version = m
+                        .version
+                        .as_ref()
+                        .map_or("—", |v| v.version_number.as_str());
+                    ui.add(
+                        egui::Label::new(RichText::new(version).color(theme::TEXT_DIM)).truncate(),
+                    );
+                    if let Some(u) = update {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("→ {}", u.new_version))
+                                    .color(theme::ACCENT)
+                                    .size(theme::FONT_SMALL),
+                            )
+                            .truncate(),
+                        );
+                    }
+                },
+            );
         });
     });
     action

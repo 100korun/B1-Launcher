@@ -105,9 +105,18 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         });
     });
 
-    ui.add_space(theme::SPACE);
+    // Fixed-height status slot, so starting a game does not shift the tabs.
     let speed = app.state(&id).speed;
-    progress(ui, &status, speed);
+    let width = ui.available_width();
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, theme::STATUS_HEIGHT),
+        Layout::top_down(Align::Min),
+        |ui| {
+            ui.set_min_size(egui::vec2(width, theme::STATUS_HEIGHT));
+            ui.add_space(theme::SPACE_SM);
+            progress(ui, &status, speed);
+        },
+    );
     if let Some(err) = last_error {
         ui.add_space(theme::SPACE_SM);
         widgets::error_block(ui, &err, false);
@@ -202,19 +211,18 @@ fn tabs(app: &mut App, ui: &mut Ui, mods: bool, mod_count: Option<usize>) {
             } else {
                 RichText::new(label).color(theme::TEXT_DIM)
             };
-            let response = ui
-                .scope(|ui| {
-                    ui.spacing_mut().item_spacing.x = theme::SPACE_XS + 2.0;
-                    let r = ui.add(egui::Button::new(text).frame(false));
-                    if tab == Tab::Mods
-                        && let Some(n) = mod_count.filter(|n| *n > 0)
-                    {
-                        widgets::count_badge(ui, n);
-                    }
-                    r
-                })
-                .response;
-            let response = response.interact(egui::Sense::click());
+            let scope = ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_XS + 2.0;
+                let r = ui.add(egui::Button::new(text).frame(false));
+                if tab == Tab::Mods
+                    && let Some(n) = mod_count.filter(|n| *n > 0)
+                {
+                    widgets::count_badge(ui, n);
+                }
+                r
+            });
+            let badge_click = scope.response.interact(egui::Sense::click());
+            let response = scope.inner.union(badge_click);
             if selected {
                 underline = Some(response.rect.x_range());
             }
