@@ -852,9 +852,11 @@ impl App {
                 let selected =
                     self.config.selected_instance.as_deref() == Some(instance_id.as_str());
                 let state = self.state(&instance_id);
+                let was_preparing = matches!(state.status, RunStatus::Preparing { .. });
                 state.status = RunStatus::Idle;
                 let killed = std::mem::take(&mut state.kill_requested);
                 let message = match code {
+                    _ if killed && was_preparing => "[B1 Launcher] Запуск отменён".to_string(),
                     _ if killed => "[B1 Launcher] Игра остановлена".to_string(),
                     Some(0) | None => "[B1 Launcher] Игра закрыта".to_string(),
                     Some(code) => format!("[B1 Launcher] Игра завершилась с кодом {code}"),

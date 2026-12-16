@@ -365,6 +365,10 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                 }
                 match result {
                     Ok(code) => ctx.events.send(Event::GameExited { instance_id, code }),
+                    Err(LauncherError::Cancelled) => ctx.events.send(Event::GameExited {
+                        instance_id,
+                        code: None,
+                    }),
                     Err(e) => ctx.events.send(Event::LaunchFailed {
                         instance_id,
                         message: e.to_string(),

@@ -82,14 +82,25 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     }
                 }
                 RunStatus::Preparing { .. } => {
-                    widgets::big_button(
+                    let cancelling = app.state(&id).kill_requested;
+                    let label = if cancelling {
+                        "Отмена…"
+                    } else {
+                        "Отменить"
+                    };
+                    if widgets::big_button(
                         ui,
                         None,
-                        "Запуск…",
-                        theme::ACCENT,
-                        theme::ON_ACCENT,
-                        false,
-                    );
+                        label,
+                        theme::CARD_HOVER,
+                        theme::TEXT,
+                        !cancelling,
+                    )
+                    .on_hover_text("Остановить подготовку к запуску")
+                    .clicked()
+                    {
+                        app.kill(&id);
+                    }
                 }
                 RunStatus::Running => {
                     if widgets::big_button(ui, None, "Остановить", theme::DANGER, theme::TEXT, true)

@@ -457,6 +457,8 @@ async fn run_processor(ctx: &ProcessorContext, processor: &Processor) -> Result<
 
     let mut cmd = tokio::process::Command::new(&ctx.java);
     cmd.args(&args)
+        // A cancelled launch drops this future; do not leave the tool running.
+        .kill_on_drop(true)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());

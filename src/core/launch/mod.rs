@@ -76,13 +76,39 @@ pub async fn resolve_version(
 }
 
 /// Downloads what is missing and runs the game until it exits.
+/// Sending on `kill` (or dropping its sender) cancels the preparation or
+/// stops the running game.
 pub async fn launch(
     net: &Net,
     paths: &Paths,
     req: LaunchRequest,
     reporter: impl LaunchReporter,
-    kill: oneshot::Receiver<()>,
+    mut kill: oneshot::Receiver<()>,
 ) -> Result<Option<i32>> {
+    let (java_path, command, game_dir) = tokio::select! {
+        prepared = prepare(net, paths, req, reporter.clone()) => prepared?,
+        _ = &mut kill => return Err(LauncherError::Cancelled),
+    };
+    let r_line = reporter.clone();
+    let r_started = reporter.clone();
+    process::run(
+        &java_path,
+        &command,
+        &game_dir,
+        move |line| r_line.line(line),
+        move || r_started.started(),
+        kill,
+    )
+    .await
+}
+
+/// Downloads what is missing and builds the Java command line.
+async fn prepare(
+    net: &Net,
+    paths: &Paths,
+    req: LaunchRequest,
+    reporter: impl LaunchReporter,
+) -> Result<(PathBuf, Vec<String>, PathBuf)> {
     let LaunchRequest {
         instance,
         account,
@@ -240,17 +266,7 @@ pub async fn launch(
         java_path.display(),
         version.id
     ));
-    let r_line = reporter.clone();
-    let r_started = reporter.clone();
-    process::run(
-        &java_path,
-        &command,
-        &game_dir,
-        move |line| r_line.line(line),
-        move || r_started.started(),
-        kill,
-    )
-    .await
+    Ok((java_path, command, game_dir))
 }
 
 #[allow(clippy::too_many_arguments)]

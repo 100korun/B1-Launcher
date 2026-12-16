@@ -131,6 +131,8 @@ pub const BADGE_MIN_WIDTH: f32 = 18.0;
 pub const INSTANCE_ROW_HEIGHT: f32 = 46.0;
 /// Gap between the toggle knob and its track.
 pub const TOGGLE_INSET: f32 = 3.0;
+/// Brightness of switches that cannot be used right now.
+pub const LOCKED_DIM: f32 = 0.55;
 /// Text field widths in dialogs and settings.
 pub const FIELD_WIDTH: f32 = DIALOG_WIDTH - 80.0;
 pub const FIELD_WIDTH_WIDE: f32 = DIALOG_WIDTH - 40.0;

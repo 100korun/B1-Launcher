@@ -387,11 +387,17 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
     }
     if ui.is_rect_visible(rect) {
         let t = ui.ctx().animate_bool_responsive(response.id, *on);
-        let off_color = theme::BORDER_STRONG;
-        let fill = if enabled {
-            lerp_color(off_color, theme::ACCENT, t)
+        // Locked switches keep their on/off colours, just dimmed, so the
+        // state stays readable.
+        let fill = lerp_color(theme::BORDER_STRONG, theme::ACCENT, t);
+        let knob = theme::TEXT;
+        let (fill, knob) = if enabled {
+            (fill, knob)
         } else {
-            theme::BORDER
+            (
+                darken_by(fill, theme::LOCKED_DIM),
+                darken_by(knob, theme::LOCKED_DIM),
+            )
         };
         let r = rect.height() / 2.0;
         ui.painter()
@@ -400,7 +406,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
         ui.painter().circle_filled(
             egui::pos2(x, rect.center().y),
             r - theme::TOGGLE_INSET,
-            theme::TEXT,
+            knob,
         );
     }
     if enabled {
@@ -408,6 +414,12 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
     } else {
         response
     }
+}
+
+/// Scales the colour's brightness by `factor` (0..1), keeping it opaque.
+fn darken_by(c: Color32, factor: f32) -> Color32 {
+    let s = |x: u8| (f32::from(x) * factor).round() as u8;
+    Color32::from_rgb(s(c.r()), s(c.g()), s(c.b()))
 }
 
 fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
