@@ -653,7 +653,10 @@ fn settings_dialog(app: &mut App, ui: &mut Ui, s: &mut Settings) -> Outcome {
         app.config.settings.appearance = appearance;
         crate::core::i18n::set(app.config.settings.language);
         app.save_config();
-        app.toasts.success("Настройки сохранены");
+        app.toasts.success(crate::core::i18n::t(
+            "Настройки сохранены",
+            "Settings saved",
+        ));
         return Outcome::Close;
     }
     Outcome::Keep
@@ -664,10 +667,12 @@ fn versions_dialog(app: &mut App, ui: &mut Ui, settings: &mut Settings) -> Outco
     use crate::core::install::versions;
 
     ui.label(
-        RichText::new(
+        RichText::new(crate::core::i18n::t(
             "Файлы версий общие для всех сборок. Удалить можно только версии, \
              которые не нужны ни одной сборке.",
-        )
+            "Version files are shared by all instances. Only versions that no \
+             instance needs can be deleted.",
+        ))
         .color(theme::TEXT_DIM),
     );
     ui.add_space(theme::SPACE_SM);
@@ -681,7 +686,13 @@ fn versions_dialog(app: &mut App, ui: &mut Ui, settings: &mut Settings) -> Outco
             ui.label(RichText::new(e).color(theme::DANGER));
         }
         LoadState::Ready(list) if list.is_empty() => {
-            ui.label(RichText::new("Скачанных версий нет").color(theme::TEXT_FAINT));
+            ui.label(
+                RichText::new(crate::core::i18n::t(
+                    "Скачанных версий нет",
+                    "No downloaded versions",
+                ))
+                .color(theme::TEXT_FAINT),
+            );
         }
         LoadState::Ready(list) => {
             let total: u64 = list.iter().map(|v| v.size).sum();
@@ -707,12 +718,19 @@ fn versions_dialog(app: &mut App, ui: &mut Ui, settings: &mut Settings) -> Outco
                                         .color(theme::TEXT_DIM),
                                 );
                                 if users.is_empty() {
-                                    if ui.small_button("Удалить").clicked() {
+                                    if ui
+                                        .small_button(crate::core::i18n::t("Удалить", "Delete"))
+                                        .clicked()
+                                    {
                                         delete = Some(v.id.clone());
                                     }
                                 } else {
                                     ui.label(
-                                        RichText::new("используется").color(theme::TEXT_FAINT),
+                                        RichText::new(crate::core::i18n::t(
+                                            "используется",
+                                            "in use",
+                                        ))
+                                        .color(theme::TEXT_FAINT),
                                     )
                                     .on_hover_text(users.join(", "));
                                 }
@@ -722,8 +740,12 @@ fn versions_dialog(app: &mut App, ui: &mut Ui, settings: &mut Settings) -> Outco
                 });
             ui.add_space(theme::SPACE_SM);
             ui.label(
-                RichText::new(format!("Всего: {}", widgets::format_megabytes(total)))
-                    .color(theme::TEXT_DIM),
+                RichText::new(crate::tr!(
+                    "Всего: {}",
+                    "Total: {}",
+                    widgets::format_megabytes(total)
+                ))
+                .color(theme::TEXT_DIM),
             );
         }
     }
@@ -735,7 +757,7 @@ fn versions_dialog(app: &mut App, ui: &mut Ui, settings: &mut Settings) -> Outco
     ui.add_space(theme::SPACE);
     let mut back = false;
     widgets::right_row(ui, |ui| {
-        back = widgets::button(ui, "Назад").clicked();
+        back = widgets::button(ui, crate::core::i18n::t("Назад", "Back")).clicked();
     });
     if back {
         app.dialog = Some(Dialog::Settings(Box::new(std::mem::take(settings))));
@@ -746,9 +768,10 @@ fn versions_dialog(app: &mut App, ui: &mut Ui, settings: &mut Settings) -> Outco
 
 fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outcome {
     ui.label(
-        RichText::new(
+        RichText::new(crate::core::i18n::t(
             "Офлайн-аккаунты: только ник, без пароля. Вход через Microsoft появится позже.",
-        )
+            "Offline accounts: just a nickname, no password. Microsoft sign-in will come later.",
+        ))
         .color(theme::TEXT_DIM),
     );
     ui.add_space(theme::SPACE_SM);
@@ -766,7 +789,10 @@ fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outco
                 }
                 widgets::badge(ui, acc.kind_label(), theme::TEXT_DIM);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("Удалить").clicked() {
+                    if ui
+                        .small_button(crate::core::i18n::t("Удалить", "Delete"))
+                        .clicked()
+                    {
                         remove = Some(i);
                     }
                 });
@@ -793,7 +819,7 @@ fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outco
     ui.horizontal(|ui| {
         let r = ui.add(
             egui::TextEdit::singleline(&mut form.nickname)
-                .hint_text("Новый ник")
+                .hint_text(crate::core::i18n::t("Новый ник", "New nickname"))
                 .char_limit(16)
                 .desired_width(theme::FIELD_WIDTH_WITH_BUTTON),
         );
@@ -801,7 +827,12 @@ fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outco
             form.error = None;
         }
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        add = widgets::primary_button(ui, "Добавить", !form.nickname.trim().is_empty()).clicked()
+        add = widgets::primary_button(
+            ui,
+            crate::core::i18n::t("Добавить", "Add"),
+            !form.nickname.trim().is_empty(),
+        )
+        .clicked()
             || enter;
     });
     if add {
@@ -814,7 +845,9 @@ fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outco
             .iter()
             .any(|a| a.name().eq_ignore_ascii_case(&nick))
         {
-            form.error = Some("Такой ник уже есть".into());
+            form.error = Some(
+                crate::core::i18n::t("Такой ник уже есть", "This nickname already exists").into(),
+            );
         } else if let Ok(acc) = Account::offline(&nick) {
             app.config.accounts.push(acc);
             app.config.selected_account = Some(app.config.accounts.len() - 1);
@@ -829,7 +862,7 @@ fn accounts_dialog(app: &mut App, ui: &mut Ui, form: &mut AccountsForm) -> Outco
     ui.add_space(theme::SPACE);
     let mut close = false;
     widgets::right_row(ui, |ui| {
-        close = widgets::button(ui, "Готово").clicked();
+        close = widgets::button(ui, crate::core::i18n::t("Готово", "Done")).clicked();
     });
     if close { Outcome::Close } else { Outcome::Keep }
 }
@@ -923,17 +956,18 @@ fn mod_problems(
 }
 
 fn confirm_delete(app: &mut App, ui: &mut Ui, id: &str, name: &str) -> Outcome {
-    ui.label(format!(
-        "Удалить сборку «{name}» вместе с её папкой (миры, моды, настройки)? Это действие нельзя отменить."
+    ui.label(crate::tr!(
+        "Удалить сборку «{name}» вместе с её папкой (миры, моды, настройки)? Это действие нельзя отменить.",
+        "Delete the instance \"{name}\" together with its folder (worlds, mods, settings)? This cannot be undone."
     ));
     ui.add_space(theme::SPACE_LG);
     let mut outcome = Outcome::Keep;
     widgets::right_row(ui, |ui| {
-        if widgets::danger_button(ui, "Удалить").clicked() {
+        if widgets::danger_button(ui, crate::core::i18n::t("Удалить", "Delete")).clicked() {
             app.delete_instance(id);
             outcome = Outcome::Close;
         }
-        if widgets::button(ui, "Отмена").clicked() {
+        if widgets::button(ui, crate::core::i18n::t("Отмена", "Cancel")).clicked() {
             outcome = Outcome::Close;
         }
     });
@@ -947,7 +981,10 @@ fn confirm_delete_mod(
     path: &std::path::Path,
     title: &str,
 ) -> Outcome {
-    ui.label(format!("Удалить мод «{title}»?"));
+    ui.label(crate::tr!(
+        "Удалить мод «{title}»?",
+        "Delete the mod \"{title}\"?"
+    ));
     ui.label(
         RichText::new(
             path.file_name()
@@ -960,11 +997,11 @@ fn confirm_delete_mod(
     ui.add_space(theme::SPACE_LG);
     let mut outcome = Outcome::Keep;
     widgets::right_row(ui, |ui| {
-        if widgets::danger_button(ui, "Удалить").clicked() {
+        if widgets::danger_button(ui, crate::core::i18n::t("Удалить", "Delete")).clicked() {
             app.delete_mod(instance_id, path.to_path_buf());
             outcome = Outcome::Close;
         }
-        if widgets::button(ui, "Отмена").clicked() {
+        if widgets::button(ui, crate::core::i18n::t("Отмена", "Cancel")).clicked() {
             outcome = Outcome::Close;
         }
     });

@@ -50,8 +50,9 @@ pub fn explicit_java(path: &str) -> Result<PathBuf> {
     {
         return Ok(found);
     }
-    Err(LauncherError::JavaNotFound(format!(
+    Err(LauncherError::JavaNotFound(crate::tr!(
         "указанный путь не существует: {}",
+        "the given path does not exist: {}",
         p.display()
     )))
 }
@@ -66,15 +67,20 @@ pub fn adoptium_platform() -> Result<(&'static str, &'static str)> {
         "linux"
     } else {
         return Err(LauncherError::Unsupported(
-            "автоскачивание Java не поддерживается на этой ОС".into(),
+            crate::core::i18n::t(
+                "автоскачивание Java не поддерживается на этой ОС",
+                "automatic Java download is not supported on this OS",
+            )
+            .into(),
         ));
     };
     let arch = match std::env::consts::ARCH {
         "x86_64" => "x64",
         "aarch64" => "aarch64",
         other => {
-            return Err(LauncherError::Unsupported(format!(
-                "автоскачивание Java не поддерживается для архитектуры {other}"
+            return Err(LauncherError::Unsupported(crate::tr!(
+                "автоскачивание Java не поддерживается для архитектуры {other}",
+                "automatic Java download is not supported for the {other} architecture"
             )));
         }
     };
@@ -156,8 +162,9 @@ pub async fn ensure_managed(
         }
     }
     let asset = asset.ok_or_else(|| {
-        LauncherError::JavaNotFound(format!(
-            "Adoptium не предлагает Java {major} для {os}/{arch}"
+        LauncherError::JavaNotFound(crate::tr!(
+            "Adoptium не предлагает Java {major} для {os}/{arch}",
+            "Adoptium does not offer Java {major} for {os}/{arch}"
         ))
     })?;
     let package = asset.binary.package;
@@ -199,13 +206,18 @@ pub async fn ensure_managed(
         } else if name.ends_with(".tar.gz") {
             archive::extract_tar_gz(&archive_path, &staging)?;
         } else {
-            return Err(LauncherError::Archive(format!(
-                "неизвестный формат архива {name}"
+            return Err(LauncherError::Archive(crate::tr!(
+                "неизвестный формат архива {name}",
+                "unknown archive format {name}"
             )));
         }
         if find_java_in(&staging).is_none() {
             return Err(LauncherError::JavaNotFound(
-                "в архиве нет исполняемого файла Java".into(),
+                crate::core::i18n::t(
+                    "в архиве нет исполняемого файла Java",
+                    "the archive has no Java executable",
+                )
+                .into(),
             ));
         }
         std::fs::write(staging.join(".b1-release"), &release).ctx(&staging)?;
@@ -216,8 +228,12 @@ pub async fn ensure_managed(
     })
     .await;
     result?;
-    managed_java(paths, major)
-        .ok_or_else(|| LauncherError::JavaNotFound(format!("Java {major} не установилась")))
+    managed_java(paths, major).ok_or_else(|| {
+        LauncherError::JavaNotFound(crate::tr!(
+            "Java {major} не установилась",
+            "Java {major} did not install"
+        ))
+    })
 }
 
 #[cfg(test)]
