@@ -153,30 +153,78 @@ fn load_image(path: &Path, blur: u8) -> Result<Rgba> {
     })
 }
 
-/// Deep emerald gradient with a soft light glow top-left and a faint
-/// grey-green glow bottom-right.
+/// One soft light spot: centre and radii in 0..1 image coordinates.
+struct Glow {
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
+    /// Rotation of the `rx` axis, radians.
+    angle: f32,
+    color: [f32; 3],
+    strength: f32,
+}
+
+/// Deep emerald backdrop: a bright green glow top-left, a grey-green glow
+/// right of centre that trails down-left, and a faint lift top-right.
+/// Tuned against the reference picture `gradient.jpeg`.
 pub fn emerald_gradient(width: u32, height: u32) -> Rgba {
-    const TOP: [f32; 3] = [6.0, 42.0, 28.0]; // #062a1c
-    const BOTTOM: [f32; 3] = [11.0, 61.0, 42.0]; // #0b3d2a
-    const GLOW: [f32; 3] = [26.0, 122.0, 82.0]; // #1a7a52
-    const GREY_GLOW: [f32; 3] = [74.0, 94.0, 85.0]; // #4a5e55
+    const BASE: [f32; 3] = [1.0, 34.0, 19.0]; // #012213
+    const GREEN: [f32; 3] = [24.0, 118.0, 80.0]; // #187650
+    const SAGE: [f32; 3] = [72.0, 100.0, 86.0]; // #486456
+    const GLOWS: [Glow; 3] = [
+        Glow {
+            cx: 0.17,
+            cy: 0.14,
+            rx: 0.24,
+            ry: 0.28,
+            angle: 0.0,
+            color: GREEN,
+            strength: 1.0,
+        },
+        // Elongated towards the bottom-left.
+        Glow {
+            cx: 0.63,
+            cy: 0.66,
+            rx: 0.30,
+            ry: 0.13,
+            angle: 2.1,
+            color: SAGE,
+            strength: 1.0,
+        },
+        Glow {
+            cx: 0.88,
+            cy: 0.18,
+            rx: 0.20,
+            ry: 0.25,
+            angle: 0.0,
+            color: GREEN,
+            strength: 0.12,
+        },
+    ];
 
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     let (w, h) = (width.max(1) as f32, height.max(1) as f32);
     for y in 0..height {
         for x in 0..width {
-            let u = x as f32 / w;
-            let v = y as f32 / h;
-            let t = (u * 0.35 + v * 0.65).clamp(0.0, 1.0);
-            let glow = falloff(u, v, 0.12, 0.08, 0.55) * 0.6;
-            let grey = falloff(u, v, 0.92, 0.96, 0.45) * 0.22;
-            // Tiny ordered noise breaks up banding after upscaling.
-            let dither = (hash(x, y) as f32 / 255.0 - 0.5) * 1.5;
-            for c in 0..3 {
-                let base = TOP[c] + (BOTTOM[c] - TOP[c]) * t;
-                let lit = base + (GLOW[c] - base) * glow;
-                let value = lit + (GREY_GLOW[c] - lit) * grey + dither;
-                pixels.push(value.round().clamp(0.0, 255.0) as u8);
+            let u = (x as f32 + 0.5) / w;
+            let v = (y as f32 + 0.5) / h;
+            let mut rgb = BASE;
+            for g in &GLOWS {
+                let (sin, cos) = g.angle.sin_cos();
+                let (dx, dy) = (u - g.cx, v - g.cy);
+                let along = dx * cos + dy * sin;
+                let across = dy * cos - dx * sin;
+                let d2 = (along / g.rx).powi(2) + (across / g.ry).powi(2);
+                let weight = (-d2).exp() * g.strength;
+                for c in 0..3 {
+                    rgb[c] += (g.color[c] - BASE[c]) * weight;
+                }
+            }
+            // Tiny noise breaks up banding after the texture is upscaled.
+            let dither = (f32::from(hash(x, y)) / 255.0 - 0.5) * 1.5;
+            for value in rgb {
+                pixels.push((value + dither).round().clamp(0.0, 255.0) as u8);
             }
             pixels.push(255);
         }
@@ -186,12 +234,6 @@ pub fn emerald_gradient(width: u32, height: u32) -> Rgba {
         height,
         pixels,
     }
-}
-
-/// Gaussian-like weight of a glow centred at (cx, cy) with the given radius.
-fn falloff(u: f32, v: f32, cx: f32, cy: f32, radius: f32) -> f32 {
-    let d2 = (u - cx).powi(2) + (v - cy).powi(2);
-    (-d2 / (radius * radius)).exp()
 }
 
 fn hash(x: u32, y: u32) -> u8 {
@@ -214,6 +256,22 @@ mod tests {
                 0.2126 * f32::from(px[0]) + 0.7152 * f32::from(px[1]) + 0.0722 * f32::from(px[2]);
             assert!(lum < 110.0, "pixel too bright: {px:?}");
         }
+    }
+
+    /// Writes the gradient to `B1_GRADIENT_OUT` for a visual check.
+    #[test]
+    #[ignore]
+    fn dump_gradient() {
+        let out = std::env::var("B1_GRADIENT_OUT").expect("set B1_GRADIENT_OUT");
+        let img = emerald_gradient(1377, 704);
+        image::save_buffer(
+            &out,
+            &img.pixels,
+            img.width,
+            img.height,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
     }
 
     #[test]
