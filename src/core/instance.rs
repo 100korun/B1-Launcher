@@ -236,7 +236,8 @@ mod tests {
             data_dir: tmp.clone(),
         };
         std::fs::create_dir_all(paths.instances().join("26.4")).unwrap();
-        std::fs::create_dir_all(paths.instances().join("test")).unwrap();
+        // Same case as the new name: Linux file systems are case-sensitive.
+        std::fs::create_dir_all(paths.instances().join("Test")).unwrap();
         // "Test" is taken by another folder, so the next free id is used.
         let id = rename_dir(&paths, "26.4", "Test", &["26.4".into()]).unwrap();
         assert_eq!(id, "Test-2");
