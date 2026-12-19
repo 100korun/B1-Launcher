@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "b1-launcher"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "directories",
  "eframe",
