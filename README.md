@@ -2,6 +2,15 @@
 
 A lightweight Minecraft launcher for me and my friends — no ads, no telemetry.
 
+![Installed mods of an instance](docs/screenshot-mods.png)
+
+<details>
+<summary>Mod catalog</summary>
+
+![Mod catalog powered by Modrinth](docs/screenshot-browse.png)
+
+</details>
+
 ## Features
 
 - **Instances** for vanilla, **Fabric**, **Quilt**, **Forge** and **NeoForge**, each with its own game folder,
