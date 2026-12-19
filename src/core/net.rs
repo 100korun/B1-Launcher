@@ -148,6 +148,12 @@ impl DownloadItem {
         self.size = size.filter(|s| *s > 0);
         self
     }
+
+    /// Whether `actual` bytes is an acceptable length. With a known hash the
+    /// hash alone decides: some modpacks declare sizes that are slightly off.
+    fn size_ok(&self, actual: u64) -> bool {
+        self.hash.is_some() || self.size.is_none_or(|s| s == actual)
+    }
 }
 
 #[derive(Clone)]
@@ -239,9 +245,7 @@ impl Net {
             Ok(meta) if meta.is_file() => meta,
             _ => return Ok(false),
         };
-        if let Some(size) = item.size
-            && meta.len() != size
-        {
+        if !item.size_ok(meta.len()) {
             return Ok(false);
         }
         match &item.hash {
@@ -334,7 +338,7 @@ impl Net {
             let _ = tokio::fs::remove_file(&tmp).await;
             return Err(e);
         }
-        let size_ok = item.size.is_none_or(|s| s == written);
+        let size_ok = item.size_ok(written);
         let hash_ok = match (hasher, &item.hash) {
             (Some(h), Some(expected)) => h.finish_hex().eq_ignore_ascii_case(expected.expected()),
             _ => true,
@@ -442,6 +446,9 @@ mod tests {
         assert!(!Net::is_valid(&bad).await.unwrap());
         let wrong_size = DownloadItem::new("http://invalid", &path).size(Some(6));
         assert!(!Net::is_valid(&wrong_size).await.unwrap());
+        // A matching hash outweighs a wrong declared size.
+        let wrong_size_good_hash = wrong_size.sha1(Some(&sha1));
+        assert!(Net::is_valid(&wrong_size_good_hash).await.unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

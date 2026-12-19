@@ -509,6 +509,8 @@ pub enum ToastKind {
 struct Toast {
     text: String,
     kind: ToastKind,
+    /// Stays until clicked.
+    sticky: bool,
     /// Set on first display so toasts created in the background age correctly.
     shown_at: Option<f64>,
 }
@@ -520,7 +522,10 @@ pub struct Toasts {
 
 impl Toasts {
     pub fn push(&mut self, kind: ToastKind, text: impl Into<String>) {
-        let text = text.into();
+        self.add(kind, text.into(), false);
+    }
+
+    fn add(&mut self, kind: ToastKind, text: String, sticky: bool) {
         // Avoid stacking identical messages.
         if self.items.iter().any(|t| t.text == text) {
             return;
@@ -528,6 +533,7 @@ impl Toasts {
         self.items.push(Toast {
             text,
             kind,
+            sticky,
             shown_at: None,
         });
         if self.items.len() > 6 {
@@ -547,6 +553,12 @@ impl Toasts {
         self.push(ToastKind::Error, text);
     }
 
+    /// An error that stays until clicked: for long operations the user is
+    /// likely not watching.
+    pub fn sticky_error(&mut self, text: impl Into<String>) {
+        self.add(ToastKind::Error, text.into(), true);
+    }
+
     pub fn show(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         self.items.retain(|t| {
@@ -555,7 +567,7 @@ impl Toasts {
             } else {
                 5.0
             };
-            t.shown_at.is_none_or(|s| now - s < ttl)
+            t.sticky || t.shown_at.is_none_or(|s| now - s < ttl)
         });
         if self.items.is_empty() {
             return;

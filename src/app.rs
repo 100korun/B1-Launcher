@@ -886,7 +886,7 @@ impl App {
                     Ok(None) => {}
                     Err(e) => self
                         .toasts
-                        .error(crate::tr!("Импорт не удался: {e}", "Import failed: {e}")),
+                        .sticky_error(crate::tr!("Импорт не удался: {e}", "Import failed: {e}")),
                 }
             }
             Event::ExportFinished {

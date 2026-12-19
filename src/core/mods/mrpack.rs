@@ -606,6 +606,25 @@ mod roundtrip {
 
     use super::*;
 
+    /// `B1_TEST_DATA=<dir> B1_TEST_PACK=<file> cargo test mrpack_import_file -- --ignored`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn mrpack_import_file() {
+        let data = PathBuf::from(std::env::var("B1_TEST_DATA").expect("B1_TEST_DATA"));
+        let pack = PathBuf::from(std::env::var("B1_TEST_PACK").expect("B1_TEST_PACK"));
+        let paths = Paths {
+            config_dir: data.clone(),
+            data_dir: data,
+        };
+        let net = Net::new().unwrap();
+        let inst = import(&net, &paths, &pack, &[], |_, _| {}).await.unwrap();
+        let mods = std::fs::read_dir(paths.instance_dir(&inst.id).join("mods"))
+            .unwrap()
+            .count();
+        println!("imported {} with {mods} entries in mods/", inst.id);
+        assert!(mods > 0);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[ignore]
     async fn mrpack_roundtrip() {
