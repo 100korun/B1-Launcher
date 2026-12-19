@@ -479,7 +479,7 @@ async fn handle(cmd: Command, ctx: &Ctx) {
                     quilt: instance.loader == Loader::Quilt,
                 };
                 let result = run_blocking(move || {
-                    let mods = crate::core::mods::deps::scan(&mods_dir)?;
+                    let mods = crate::core::mods::deps::scan(&mods_dir, env.quilt)?;
                     Ok(crate::core::mods::deps::check(&mods, &env))
                 })
                 .await;

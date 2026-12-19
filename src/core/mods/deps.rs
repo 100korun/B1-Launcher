@@ -128,8 +128,8 @@ impl Problem {
 }
 
 /// Reads metadata from every enabled `*.jar` in `mods_dir`. Jars without
-/// Fabric/Quilt metadata are skipped.
-pub fn scan(mods_dir: &Path) -> Result<Vec<ModMeta>> {
+/// Fabric/Quilt metadata are skipped. `quilt` tells which loader runs them.
+pub fn scan(mods_dir: &Path, quilt: bool) -> Result<Vec<ModMeta>> {
     let entries = match std::fs::read_dir(mods_dir) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -148,7 +148,7 @@ pub fn scan(mods_dir: &Path) -> Result<Vec<ModMeta>> {
         let Ok(mut zip) = zip::ZipArchive::new(std::io::BufReader::new(file)) else {
             continue;
         };
-        if let Some(meta) = read_jar(&mut zip, file_name, 0) {
+        if let Some(meta) = read_jar(&mut zip, file_name, quilt, 0) {
             out.push(meta);
         }
     }
@@ -162,23 +162,44 @@ pub fn read_meta(
     zip: &mut zip::ZipArchive<impl Read + Seek>,
     file_name: String,
 ) -> Option<ModMeta> {
-    read_jar(zip, file_name, 0)
+    read_jar(zip, file_name, false, 0)
+}
+
+/// Universal jars carry both files, with different dependencies. Each loader
+/// reads its own one, so the other is only a fallback.
+fn read_own_meta(
+    zip: &mut zip::ZipArchive<impl Read + Seek>,
+    file_name: &str,
+    quilt: bool,
+) -> Option<(ModMeta, Vec<String>)> {
+    let order = if quilt {
+        ["quilt.mod.json", "fabric.mod.json"]
+    } else {
+        ["fabric.mod.json", "quilt.mod.json"]
+    };
+    for name in order {
+        let Ok(Some(raw)) = read_zip_entry(zip, name) else {
+            continue;
+        };
+        // Some mods put raw newlines inside JSON strings; Fabric tolerates it.
+        let text = String::from_utf8_lossy(&raw).replace(['\n', '\r'], " ");
+        let json = serde_json::from_str(&text).ok()?;
+        return if name == "quilt.mod.json" {
+            parse_quilt(&json, file_name.to_string())
+        } else {
+            parse_fabric(&json, file_name.to_string())
+        };
+    }
+    None
 }
 
 fn read_jar(
     zip: &mut zip::ZipArchive<impl Read + Seek>,
     file_name: String,
+    quilt: bool,
     depth: usize,
 ) -> Option<ModMeta> {
-    let (mut meta, nested) = if let Ok(Some(raw)) = read_zip_entry(zip, "quilt.mod.json") {
-        parse_quilt(&serde_json::from_slice(&raw).ok()?, file_name)?
-    } else if let Ok(Some(raw)) = read_zip_entry(zip, "fabric.mod.json") {
-        // Some mods put raw newlines inside JSON strings; Fabric tolerates it.
-        let text = String::from_utf8_lossy(&raw).replace(['\n', '\r'], " ");
-        parse_fabric(&serde_json::from_str(&text).ok()?, file_name)?
-    } else {
-        return None;
-    };
+    let (mut meta, nested) = read_own_meta(zip, &file_name, quilt)?;
     if depth < MAX_NESTING {
         for path in nested {
             let Ok(Some(bytes)) = read_zip_entry(zip, &path) else {
@@ -187,7 +208,7 @@ fn read_jar(
             let Ok(mut inner) = zip::ZipArchive::new(Cursor::new(bytes)) else {
                 continue;
             };
-            if let Some(child) = read_jar(&mut inner, path, depth + 1) {
+            if let Some(child) = read_jar(&mut inner, path, quilt, depth + 1) {
                 meta.provides.extend(child.provides);
             }
         }
@@ -470,7 +491,9 @@ fn matches_part(version: &str, part: &str) -> bool {
             let level = if parts.first() == Some(&"0") { 1 } else { 0 };
             ord != Less && compare_versions(version, &bump(target, level)) == Less
         }
-        _ => ord == Equal || core_version(version) == core_version(target),
+        // `1.2.3` also accepts `1.2.3-fabric`, but `1.20.1-4.5` is exact:
+        // there the part after the dash is the real mod version.
+        _ => ord == Equal || core_version(version) == target.split('+').next().unwrap_or(target),
     }
 }
 
@@ -509,7 +532,7 @@ mod tests {
     #[ignore]
     fn scan_real_mods() {
         let dir = std::env::var("B1_MODS_DIR").expect("B1_MODS_DIR");
-        let mods = scan(Path::new(&dir)).unwrap();
+        let mods = scan(Path::new(&dir), false).unwrap();
         for m in &mods {
             println!(
                 "{} {} {} provides {}",
@@ -548,6 +571,31 @@ mod tests {
         assert!(matches_range("1.2.3", "*"));
         assert!(matches_range("1.2.3", "1.2.3"));
         assert!(!matches_range("1.2.4", "=1.2.3"));
+        assert!(matches_range("1.2.3-fabric", "=1.2.3"));
+        assert!(matches_range("1.20.1-4.5", "=1.20.1-4.5"));
+        assert!(!matches_range("1.20.1-4.8", "=1.20.1-4.5"));
+    }
+
+    #[test]
+    fn universal_jar_uses_metadata_of_the_running_loader() {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("fabric.mod.json", opts).unwrap();
+        zip.write_all(br#"{"id":"a","version":"1","depends":{"fabric-api":"*"}}"#)
+            .unwrap();
+        zip.start_file("quilt.mod.json", opts).unwrap();
+        zip.write_all(
+            br#"{"quilt_loader":{"id":"a","version":"1","depends":["quilt_resource_loader"]}}"#,
+        )
+        .unwrap();
+        let mut zip = zip::ZipArchive::new(zip.finish().unwrap()).unwrap();
+        let mut dep = |quilt| {
+            let meta = read_jar(&mut zip, "a.jar".into(), quilt, 0).unwrap();
+            meta.depends[0].id.clone()
+        };
+        assert_eq!(dep(false), "fabric-api");
+        assert_eq!(dep(true), "quilt_resource_loader");
     }
 
     fn meta(id: &str, version: &str, depends: &[(&str, &str)], breaks: &[(&str, &str)]) -> ModMeta {

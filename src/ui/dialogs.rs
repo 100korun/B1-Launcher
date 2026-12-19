@@ -967,18 +967,18 @@ fn mod_problems(
             for (i, problem) in problems.iter().enumerate() {
                 theme::card_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(RichText::new(problem.describe()).color(theme::TEXT))
-                                .wrap(),
-                        );
-                        widgets::right_row(ui, |ui| {
-                            let label =
-                                crate::tr!("Выключить «{}»", "Disable \"{}\"", problem.mod_name());
-                            if widgets::button(ui, &label).clicked() {
-                                disable = Some(i);
-                            }
-                        });
+                    // The button goes below: next to it long texts do not fit.
+                    ui.add(
+                        egui::Label::new(RichText::new(problem.describe()).color(theme::TEXT))
+                            .wrap(),
+                    );
+                    ui.add_space(theme::SPACE_XS);
+                    widgets::right_row(ui, |ui| {
+                        let label =
+                            crate::tr!("Выключить «{}»", "Disable \"{}\"", problem.mod_name());
+                        if widgets::button(ui, &label).clicked() {
+                            disable = Some(i);
+                        }
                     });
                 });
                 ui.add_space(theme::SPACE_XS);

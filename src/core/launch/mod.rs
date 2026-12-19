@@ -216,7 +216,7 @@ async fn prepare(
         let mods_dir = game_dir.join("mods");
         let env = mod_environment(&instance, &version);
         let problems = net::run_blocking(move || {
-            let mods = deps::scan(&mods_dir)?;
+            let mods = deps::scan(&mods_dir, env.quilt)?;
             Ok(deps::check(&mods, &env))
         })
         .await?;
